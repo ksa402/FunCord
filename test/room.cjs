@@ -1,0 +1,50 @@
+// Three isolated copies of the app meet in a room (testing build). Env: SHOTS=dir, NO_DIRECT=1 (everything must take the way round)
+process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const assert = require("assert"), { launch, wait, end } = require("./apps.cjs"), blocked = !!process.env.NO_DIRECT;
+const q = (s) => `document.querySelector(${JSON.stringify(s)})`, all = (s) => `document.querySelectorAll(${JSON.stringify(s)})`;
+(async () => {
+  const [a, b, c] = await Promise.all(["a", "b", "c"].map((n, i) => launch(n, i, { SHOOF_SOURCE: "test:2560x1440" })));
+  const names = ["سعد", "<b>خالد</b>", "فهد"];
+  for (const [i, x] of [a, b, c].entries()) {
+    await x.until("/^([0-9A-Z]{4}-){3}/.test(document.getElementById('myCode').textContent)");
+    await x.hello(names[i]); if (process.env.SHARP) await x.choose("modeChoice", "sharp");
+    if (blocked) await x.js("(()=>{const f=RTCPeerConnection.prototype.addIceCandidate;RTCPeerConnection.prototype.addIceCandidate=function(c){return c?.candidate?.startsWith('candidate:1 1 udp 1 ')?f.call(this,c):Promise.resolve()}})()");
+  }
+  for (const x of [b, c]) await x.js("localStorage.setItem('micStart','off')");
+  await a.shot("home3.png");
+  await a.js("document.getElementById('newRoomName').value='روم الاختبار';document.getElementById('newRoom').requestSubmit()");
+  await a.until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))"); const code = await a.js("(document.body.dataset.code||'')");
+  for (const x of [b, c]) await x.js(`document.getElementById('joinCode').value='${code.toLowerCase()}';document.getElementById('joinRoom').requestSubmit()`);
+  for (const x of [a, b, c]) await x.until(`${all(".person")}.length===3 && ![...${all(".person small")}].some(s=>s.textContent.includes('يتصل'))`, 40000);
+  assert.equal(await c.js("document.getElementById('roomName').textContent"), "روم الاختبار"); assert.ok(await a.js(`[...${all(".person b")}].some(x=>x.textContent==='<b>خالد</b>')`)); console.log("ok three members connected, room name and plain-text names arrive");
+  const pings = (x) => x.js(`[...${all(".person")}].map(p=>[p.querySelector('b').textContent.replace(' (أنت)',''),p.querySelector('.ping').hidden?null:p.querySelector('.ping').textContent]).sort().map(p=>p[1])`);
+  for (const x of [a, b, c]) await x.until(`[...${all(".ping")}].filter(p=>!p.hidden && /^\\d+ ms$/.test(p.textContent)).length===3`, 20000); console.log("ok everyone sees everyone's ping", JSON.stringify(await Promise.all([a, b, c].map(pings))));
+  for (const [v, n] of [["mine", 1], ["none", 0], ["", 3]]) { await a.choose("pingChoice", v); assert.equal((await pings(a)).filter(Boolean).length, n); } assert.equal((await pings(b)).filter(Boolean).length, 3); console.log("ok ping can be hidden, for oneself only");
+  await a.until("document.getElementById('micButton').classList.contains('on')"); console.log("ok the microphone is on from the start, unless one chose otherwise");
+  for (const x of [b, c]) await x.until(`${q(".talking b")}?.textContent==='سعد'`, 15000); console.log("ok voice is heard by both");
+  await a.click("micButton"); await b.until(`!${q(".talking")}`); console.log("ok microphone off");
+  await b.click("camButton"); for (const x of [a, c]) await x.until(`[...${all("video")}].some(v=>v.videoWidth>0 && v.currentTime>1)`, 20000); console.log("ok camera", await a.js(`(v=>v.videoWidth+'x'+v.videoHeight)([...${all("video")}].find(v=>v.videoWidth))`));
+  const cards = await a.js(`[...${all(".person")}].map(p=>[p.querySelector('.who').innerText.trim(),p.querySelector('.who').getBoundingClientRect().top>=p.querySelector('.box').getBoundingClientRect().bottom])`); assert.deepEqual(cards.map((x) => x[0]).sort(), ["سعد (أنت)", "<b>خالد</b>", "فهد"].sort()); assert.ok(cards.every((x) => x[1])); await a.shot("people.png"); console.log("ok only the name is written, below the picture");
+  const share = async (x) => { await x.click("shareButton"); await x.until(`!document.getElementById('goShare').disabled`); await x.js("document.getElementById('withAudio').checked=false"); await x.click("goShare"); await x.until("document.getElementById('shareButton').classList.contains('on')"); };
+  await share(a); await share(b); await share(c);
+  const status = (x) => x.js("window.__TAURI__.core.invoke('tile_status')"), live = `[...${all(".tile:not(.mine)")}].filter(t=>/fps/.test(t.textContent)).length`;
+  for (const x of [a, b, c]) await x.until(`${live}===2`, 40000); console.log("ok everyone sees both of the others' screens at once");
+  await wait(1500); const s0 = await Promise.all([a, b, c].map(status)), t0 = Date.now(); await wait(6000); const s1 = await Promise.all([a, b, c].map(status)), sec = (Date.now() - t0) / 1000;
+  s1.forEach((s, i) => console.log("member", i + 1, "|", Object.keys(s).map((k) => `${s[k].width}x${s[k].height} ${((s[k].frames - s0[i][k].frames) / sec).toFixed(1)} fps ${(((s[k].bytes - s0[i][k].bytes) * 8) / sec / 1e6).toFixed(1)} Mbps cushion ${Math.round(s[k].cushion)} breaks ${s[k].breaks}`).join(" | ")));
+  const size = () => a.js(`[...${all(".tile:not(.mine)")}].filter(t=>!t.hidden).map(t=>Math.round(t.offsetWidth))`);
+  const three = await size(); await a.shot("room.png"); if (process.env.SHOTS) require("child_process").execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", require("path").join(__dirname, "snap.ps1"), a.pid, process.env.SHOTS.replace(/\//g, "\\")]);
+  await a.js(`${q(".tile:not(.mine) .pic")}.click()`); const one = await size(); assert.equal(one.length, 1); assert.ok(one[0] > three[0]);
+  await a.js(`[...${all(".tile:not(.mine) .pic")}].find(p=>!p.parentNode.hidden).click()`); assert.equal((await size()).length, 2); console.log("ok one picture enlarges and returns", three, "->", one);
+  const menu = () => a.js(`${off}.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:400}))`), pickItem = (t) => a.js(`[...${all("#menu .act")}].find(b=>b.textContent.includes('${t}')).click()`);
+  const off = `[...${all(".person")}].find(p=>p.innerText.includes('فهد'))`, before = Object.keys(await status(a)).length;
+  await menu(); await wait(300); if (process.env.SHOTS) { require("child_process").execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", require("path").join(__dirname, "snap.ps1"), a.pid, process.env.SHOTS.replace(/\//g, "\\")]); const fs = require("fs"); for (const n of ["idle","bar"]) fs.renameSync(`${process.env.SHOTS}/watch-${n}.png`, `${process.env.SHOTS}/menu-${n}.png`); } await pickItem('أغلق شيره'); await a.until(`${all(".tile:not(.mine)")}.length===1`); await a.until(`/مقفول/.test(${off}.title)`);
+  await a.until(`window.__TAURI__.core.invoke('tile_status').then(s=>Object.keys(s).length===${before - 1})`, 3000); await c.until("/يشاهدك شخص واحد/.test(document.getElementById('shareInfo').textContent)"); console.log("ok an unwatched screen is no longer downloaded, and its owner stops sending it");
+  await a.js(`${off}.querySelector('.primary').click()`); await a.until(`${live}===2`, 20000); console.log("ok watched again from the small card");
+  await menu(); await a.js(`(()=>{const s=${all("#menu input")};s[0].value=160;s[0].oninput();s[1].value=30;s[1].oninput()})()`); await a.js(`${q("#menu .level button")}.click()`); await a.js(`${q("#menu .modes button:last-child")}.click()`); await a.until(`window.__TAURI__.core.invoke('tile_status').then(s=>Object.values(s).filter(t=>t.fast).length===${process.env.SHARP ? 0 : 1})`); await a.js("document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
+  const kept = await a.js("Object.entries(localStorage).filter(([k])=>k.startsWith('p:')).map(([,v])=>JSON.parse(v)).find(p=>p.voice===160)"); assert.deepEqual([kept.mute, kept.share, kept.fast], [true, 30, false]); assert.ok(await a.js(`${q("#menu")}.hidden`)); console.log("ok volume, mute and quality per person are kept"); await a.click("sideButton"); await wait(400); assert.equal(await a.js(`${q("#side")}.offsetWidth`), 0); await a.click("sideButton"); console.log("ok rooms bar hides and returns");
+  await a.click("meButton"); await a.js("document.querySelector('[data-tab=voice]').click()"); await a.until("document.getElementById('micSelect').length>1"); console.log("devices", await a.js("['micSelect','camSelect','speakerSelect'].map(i=>document.getElementById(i).length).join()")); await a.shot("devices.png");
+  await a.js("(()=>{const s=document.getElementById('micSelect');s.selectedIndex=s.length-1;s.onchange()})()"); await a.click("settingsClose"); await a.click("micButton"); await b.until(`${q(".talking b")}?.textContent==='سعد'`, 15000); console.log("ok another microphone works");
+  await c.click("roomLeave"); await a.until(`${all(".person")}.length===2 && ${all(".tile:not(.mine)")}.length===1`, 15000); await c.until(`${all("#roomList li")}.length===1`); console.log("ok leaving is seen, room is remembered");
+  await c.js(`${q("#lobbyJoin")}.click()`); await a.until(`${all(".person")}.length===3`, 20000); await a.until(`${off} && Object.entries(localStorage).some(([k,v])=>k.startsWith('p:')&&JSON.parse(v).voice===160)`, 20000); console.log("ok coming back, settings for them still apply");
+  await b.click("shareButton"); await a.until(`${live}===0`, 15000); console.log("ok stopped share disappears");
+})().then(() => 0, (e) => { console.error("FAIL", e.message); return 1; }).then(end);

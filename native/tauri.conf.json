@@ -1,0 +1,52 @@
+{
+  "productName": "Shoof 2",
+  "mainBinaryName": "Shoof2",
+  "version": "3.3.0",
+  "identifier": "app.shoof.native",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self' blob: mediastream:; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Arabic",
+          "English"
+        ],
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "createUpdaterArtifacts": true,
+    "license": "MIT",
+    "homepage": "https://github.com/ksa402/Shoof"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM3MjFFMjJEMTc5ODc3MTIKUldRU2Q1Z1hMZUloTjBtcC93ZUh4U1lhTEtkTkdaQlUwbnphd09tZGhSSEhkMFF0QyttVDhGZnQK",
+      "endpoints": [
+        "https://github.com/ksa402/Shoof/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  }
+}

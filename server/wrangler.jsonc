@@ -1,0 +1,15 @@
+{
+  "name": "shoof-signal",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  // لا نسجل أي شيء عن المستخدمين
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [
+    { "name": "ROOMS", "class_name": "Room" }, { "name": "PARTIES", "class_name": "Party" },
+    { "name": "RELAYS", "class_name": "Relay" }, { "name": "BUDGET", "class_name": "Budget" },
+    { "name": "VAULTS", "class_name": "Vault" }, { "name": "PEOPLE", "class_name": "People" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Party", "Relay", "Budget"] }, { "tag": "v3", "new_sqlite_classes": ["Vault"] }, { "tag": "v4", "new_sqlite_classes": ["People"] }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "7301", "simple": { "limit": 120, "period": 60 } }]
+}

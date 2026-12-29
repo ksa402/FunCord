@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Shoof</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="titleBar">
+  <button class="bare" id="sideButton" data-i="side" data-tip="hideSide"></button><button class="bare" id="peopleToggle" data-i="bottom" data-tip="hidePeopleTip"></button>
+  <b id="roomName"></b><span id="shareInfo"></span>
+  <button class="soft" id="roomCopy" data-i="invite"><span data-t="invite"></span></button>
+  <button class="soft" id="manageButton" data-i="shield" hidden><span data-t="manage"></span></button>
+  <span class="gap"></span>
+  <button id="updateButton" hidden></button>
+  <div id="windowButtons" dir="ltr">
+    <button id="winSmall" data-i="winSmall" data-tip="minimize"></button><button id="winLarge" data-i="winLarge" data-tip="maximize"></button><button id="winClose" data-i="close" data-tip="close"></button>
+  </div>
+</header>
+
+<div id="frame">
+  <aside id="side">
+    <div class="seg" id="sideTabs"><button data-side="rooms" aria-pressed="true" data-t="rooms"></button><button data-side="mates" aria-pressed="false"><span data-t="friends"></span><span id="asksCount" class="badge" hidden></span></button></div>
+    <ul id="roomList"></ul>
+    <div id="mates" hidden><ul id="mateList"></ul><p id="matesNote"></p><button id="matesSign" class="signOpen" data-t="signShort"></button></div>
+    <button class="quiet addRoom" data-i="plus"><span data-t="addRoom"></span></button>
+    <button class="quiet" id="addMate" data-i="invite" hidden><span data-t="addMate"></span></button>
+    <div id="meCard"><button id="meButton"><span id="meFace"></span><span class="two"><b id="meName"></b><small id="meHandle" dir="ltr"></small></span></button><button class="bare" id="settingsButton" data-i="gear" data-tip="settings"></button></div>
+  </aside>
+
+  <main id="home" hidden>
+    <div id="noRooms" hidden>
+      <h1 data-t="noRoomsTitle"></h1><p data-t="noRoomsText"></p>
+      <div class="ways"><button class="way makeRoom" data-i="plus"><b data-t="makeRoom"></b><small data-t="makeRoomText"></small></button><button class="way useCode" data-i="key"><b data-t="useCode"></b><small data-t="useCodeText"></small></button></div>
+    </div>
+    <div id="lobby" hidden>
+      <h1 id="lobbyName"></h1><p id="lobbyState"></p>
+      <div id="lobbyPeople"></div>
+      <div class="row"><button id="lobbyJoin" class="primary big"></button><button id="lobbyCopy" class="big" data-i="invite"><span data-t="invite"></span></button></div>
+      <div id="lobbyOnline"></div>
+    </div>
+  </main>
+
+  <main id="room" hidden>
+    <div id="grid"></div>
+    <div id="closed" hidden></div>
+    <ul id="people"></ul>
+    <div id="dock">
+      <button id="micButton"></button><button id="camButton"></button><button id="shareButton"></button>
+      <i></i>
+      <button id="peopleButton" data-i="people"><span id="peopleWord"></span></button><button id="roomFull" data-i="full"><span data-t="full"></span></button><button id="dockMore" data-i="dots"><span data-t="more"></span></button>
+      <i></i>
+      <button id="roomLeave" data-i="leave"><span data-t="leave"></span></button>
+    </div>
+  </main>
+
+  <main id="direct" class="page" hidden>
+    <header><button class="bare" id="directBack" data-i="back" data-tip="back"></button><h1 data-t="sDirect"></h1></header>
+    <div class="columns">
+      <section>
+        <h2 data-t="dShare"></h2><p data-t="dShareText"></p>
+        <div class="code" id="myCode" dir="ltr"></div>
+        <div class="row"><button id="copyCode" data-i="copy"><span data-t="copyMine"></span></button><button id="newCode" class="quiet" data-t="newCode"></button></div>
+        <button id="startShare" class="primary big" data-t="begin"></button>
+      </section>
+      <section>
+        <h2 data-t="dWatch"></h2><p data-t="dWatchText"></p>
+        <form id="watchForm">
+          <div class="row"><input id="watchCode" class="codeInput" dir="ltr" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="140" autocomplete="off" spellcheck="false" data-tip="dWatchText"><button type="button" id="paste" data-t="paste"></button></div>
+          <button class="big" data-t="watch"></button>
+        </form>
+        <div id="friendsBox" hidden><h3 data-t="friends"></h3><ul id="friends" class="list"></ul></div>
+      </section>
+    </div>
+  </main>
+
+  <main id="host" class="page" hidden>
+    <header><h1 data-t="onAir"></h1><span class="gap"></span><button id="stopShare" class="danger" data-t="stopShare"></button></header>
+    <div class="columns hostGrid">
+      <section><img id="preview" alt=""><p id="hostInfo"></p></section>
+      <section>
+        <h2 data-t="viewers"></h2><ul id="viewers" class="list"></ul><p id="noViewers" data-t="noViewers"></p>
+        <div class="code small" id="hostCode" dir="ltr"></div><button id="copyCode2" data-i="copy"><span data-t="copyMine"></span></button>
+      </section>
+    </div>
+  </main>
+
+  <main id="watch" hidden>
+    <div id="watchStatus"><div class="spinner"></div><h2 id="statusTitle"></h2><p id="statusText"></p></div>
+    <div id="bar">
+      <button id="leave" class="danger" data-t="leave"></button><b id="hostName"></b><span id="stats" dir="ltr"></span>
+      <label class="volume"><span data-t="sound"></span> <input id="volume" type="range" min="0" max="100" value="100"></label>
+      <button id="watchMode"></button><button id="full" data-i="full"><span data-t="full"></span></button>
+    </div>
+  </main>
+</div>
+
+<main id="hello" hidden>
+  <form id="serverFirst" hidden>
+    <div class="seg" id="firstLang"></div>
+    <h1 data-t="helloTitle"></h1><p data-t="firstText"></p>
+    <label><span data-t="firstLabel"></span><input type="text" id="firstAddress" dir="ltr" maxlength="140" placeholder="XXXX-XXXX-XXXX-XXXX@server.dev" autocomplete="off" spellcheck="false"></label>
+    <p class="wrong" id="firstNote" role="alert"></p>
+    <button class="primary big" id="firstGo" data-t="goOn"></button>
+    <button type="button" class="link" id="firstGuide" data-t="firstGuide"></button>
+  </form>
+  <div id="signIn">
+    <div class="seg" id="helloLang"></div>
+    <h1 data-t="helloTitle"></h1><p data-t="signText"></p>
+    <button class="google big"><svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span data-t="google"></span></button>
+    <div class="signWait" hidden><span class="spinner"></span><p data-t="signWait"></p><button class="quiet signStop" data-t="cancel"></button></div>
+    <p class="wrong signNote" role="alert"></p>
+    <button class="link" id="noAccount" data-t="noAccount"></button>
+  </div>
+  <form id="helloForm" hidden>
+    <h1 id="helloTitle"></h1><p id="helloText"></p>
+    <button type="button" class="facePick" data-tip="pickFace"><span class="faceNow"></span><i data-i="photo"></i></button>
+    <label><span data-t="yourName"></span><input type="text" id="helloName" maxlength="32" data-ph="namePh" autocomplete="off" spellcheck="false"></label>
+    <label id="handleRow"><span data-t="handle"></span><span class="at" dir="ltr"><b>@</b><input type="text" id="helloHandle" maxlength="20" placeholder="sam_7" autocomplete="off" spellcheck="false"></span><small id="handleNote" data-t="handleRule"></small></label>
+    <p class="wrong" id="helloWrong" role="alert"></p>
+    <button class="primary big" data-t="start"></button>
+    <button type="button" class="link" id="helloBack" data-t="google"></button>
+    <button type="button" class="link useKey" data-t="haveAccount"></button>
+  </form>
+</main>
+
+<div id="menu" hidden></div>
+<input type="file" id="faceFile" accept="image/*" hidden>
+
+<dialog id="addBox">
+  <h2 data-t="addRoom"></h2>
+  <div class="ways"><button class="way makeRoom" data-i="plus"><b data-t="makeRoom"></b><small data-t="makeRoomText"></small></button><button class="way useCode" data-i="key"><b data-t="useCode"></b><small data-t="useCodeText"></small></button></div>
+  <div class="row end"><button class="quiet closeBox" data-t="cancel"></button></div>
+</dialog>
+
+<dialog id="makeBox">
+  <h2 data-t="makeRoom"></h2>
+  <form id="newRoom">
+    <label><span data-t="roomNameLabel"></span><input type="text" id="newRoomName" maxlength="32" data-ph="roomNamePh" autocomplete="off"></label>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button class="primary" data-t="createEnter"></button></div>
+  </form>
+</dialog>
+
+<dialog id="codeBox">
+  <h2 data-t="useCode"></h2>
+  <form id="joinRoom">
+    <label><span data-t="roomCodeLabel"></span><span class="row"><input id="joinCode" class="codeInput" dir="ltr" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="140" autocomplete="off" spellcheck="false"><button type="button" id="joinPaste" data-t="paste"></button></span></label>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button class="primary" data-t="join"></button></div>
+  </form>
+</dialog>
+
+<dialog id="renameBox">
+  <h2 data-t="renameTitle"></h2>
+  <form id="renameForm">
+    <label><span data-t="name"></span><input type="text" id="renameName" maxlength="32" autocomplete="off"></label>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button class="primary" data-t="save"></button></div>
+  </form>
+</dialog>
+
+<dialog id="mateBox">
+  <h2 data-t="addMate"></h2><p data-t="addMateText"></p>
+  <form id="mateForm">
+    <label><span data-t="hisHandle"></span><span class="at" dir="ltr"><b>@</b><input type="text" id="mateHandle" maxlength="21" autocomplete="off" spellcheck="false"></span></label>
+    <p class="wrong" id="mateNote" role="alert"></p>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button class="primary" id="mateGo" data-t="sendAsk"></button></div>
+  </form>
+</dialog>
+
+<dialog id="keyBox">
+  <h2 data-t="keyTitle"></h2><p data-t="keyText"></p>
+  <form id="keyForm">
+    <div class="row"><input id="keyInput" class="codeInput" dir="ltr" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" maxlength="150" autocomplete="off" spellcheck="false" data-tip="keyTitle"><button type="button" id="keyPaste" data-t="paste"></button></div>
+    <p id="keyNote" role="status"></p>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button class="primary" id="keyGo" data-t="signIn"></button></div>
+  </form>
+</dialog>
+
+<dialog id="sure">
+  <h2 id="sureTitle"></h2><p id="sureText"></p>
+  <div class="row end"><button class="quiet closeBox" data-t="cancel"></button><button id="sureYes"></button></div>
+</dialog>
+
+<dialog id="manage">
+  <h2 data-t="manage"></h2>
+  <form id="manageNameForm"><label><span data-t="nameForAll"></span><span class="row"><input type="text" id="manageName" maxlength="32" autocomplete="off"><button data-t="save"></button></span></label></form>
+  <h3 data-t="admins"></h3><ul id="adminList" class="list"></ul><p id="noAdmins" data-t="noAdmins"></p>
+  <h3 data-t="mutes"></h3><ul id="muteList" class="list"></ul><p id="noMutes" data-t="noMutes"></p>
+  <h3 data-t="bans"></h3><ul id="banList" class="list"></ul><p id="noBans" data-t="noBans"></p>
+  <div class="row end"><button class="primary closeBox" data-t="done"></button></div>
+</dialog>
+
+<dialog id="settings">
+  <nav id="tabs">
+    <h2 data-t="settings"></h2>
+    <button data-tab="profile" data-i="user"><span data-t="tProfile"></span></button><button data-tab="voice" data-i="mic"><span data-t="tVoice"></span></button><button data-tab="watching" data-i="screen"><span data-t="tWatch"></span></button><button data-tab="look" data-i="look"><span data-t="tLook"></span></button><button data-tab="more" data-i="tune"><span data-t="tMore"></span></button>
+  </nav>
+  <button class="bare closeBox" id="settingsClose" data-i="close" data-tip="close"></button>
+  <div id="panes">
+    <div data-pane="profile">
+      <div class="profile">
+        <button type="button" class="facePick" data-tip="pickFace"><span class="faceNow"></span><i data-i="photo"></i></button>
+        <div><label><span data-t="yourName"></span><input type="text" id="name" maxlength="32" autocomplete="off" spellcheck="false"></label><div class="row"><button id="faceChange" data-t="changeFace"></button><button id="faceDrop" class="quiet" data-t="dropFace"></button></div></div>
+      </div>
+      <div id="signedPane"><label><span data-t="handle"></span><span class="row"><span class="at" dir="ltr"><b>@</b><input type="text" id="myHandle" maxlength="20" autocomplete="off" spellcheck="false"></span><button id="handleSave" data-t="save"></button></span><small id="myHandleNote" data-t="handleRule"></small></label>
+        <h3 data-t="account"></h3><p data-t="signedText"></p><button id="signOut" data-i="leave"><span data-t="signOut"></span></button></div>
+      <div id="unsignedPane"><h3 data-t="account"></h3><p data-t="signText"></p><button class="google"><svg class="g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span data-t="google"></span></button><div class="signWait" hidden><span class="spinner"></span><p data-t="signWait"></p><button class="quiet signStop" data-t="cancel"></button></div><p class="wrong signNote" role="alert"></p></div>
+      <div id="keyPane"><h3 data-t="account"></h3><p data-t="accountText"></p>
+      <div class="row"><button id="keyCopy" data-i="key"><span data-t="copyKey"></span></button><button class="quiet useKey" data-t="useKey"></button></div></div>
+    </div>
+    <div data-pane="voice">
+      <label><span data-t="sMic"></span><select id="micSelect"></select></label>
+      <label class="switch"><span data-t="sMicStart"></span><input type="checkbox" id="micStart"></label>
+      <label><span data-t="sCam"></span><select id="camSelect"></select></label>
+      <label><span data-t="sSpeaker"></span><select id="speakerSelect"></select></label>
+    </div>
+    <div data-pane="watching">
+      <h3 data-t="sMode"></h3><div class="choices" id="modeChoice"></div><p data-t="sModeText"></p>
+      <h3 data-t="sPing"></h3><div class="seg" id="pingChoice"></div>
+    </div>
+    <div data-pane="look">
+      <h3 data-t="sTheme"></h3><div class="looks" id="themeChoice"></div>
+      <h3 data-t="sLang"></h3><div class="seg" id="langChoice"></div>
+      <h3 data-t="sDock"></h3><div class="seg" id="dockChoice"></div>
+    </div>
+    <div data-pane="more">
+      <div class="line"><div><b data-t="sDirect"></b><p data-t="sDirectText"></p></div><button id="directButton" data-t="open"></button></div>
+      <div class="line"><div><b data-t="sServer"></b><p data-t="sServerText"></p></div><button id="serverButton" data-t="sServerChange"></button></div>
+      <div class="line"><div><b data-t="sReport"></b><p data-t="sReportText"></p></div><button id="report" data-t="copyReport"></button></div>
+      <p id="version" dir="ltr"></p>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="serverBox">
+  <h2 data-t="serverTitle"></h2><p data-t="serverText"></p>
+  <form id="serverForm">
+    <label><span data-t="serverLabel"></span><input type="text" id="serverAddress" dir="ltr" maxlength="140" placeholder="shoof-signal.name.workers.dev" autocomplete="off" spellcheck="false"></label>
+    <p id="serverNote" role="status"></p>
+    <div class="row end"><button type="button" class="quiet closeBox" data-t="cancel"></button><button type="button" id="serverUsual" data-t="serverUsual"></button><button id="serverSave" class="primary" data-t="save"></button></div>
+  </form>
+</dialog>
+
+<dialog id="picker">
+  <h2 data-t="pickTitle"></h2>
+  <div id="sources"></div>
+  <div class="options">
+    <label><span data-t="quality"></span><select id="quality"><option value="native60" data-t="q1"></option><option value="native120" data-t="q2"></option><option value="1440p60" data-t="q3"></option><option value="1080p60" data-t="q4"></option></select></label>
+    <label class="switch"><span data-t="withSound"></span><input type="checkbox" id="withAudio"></label>
+    <label class="switch"><span data-t="noDiscord"></span><input type="checkbox" id="noVoice"></label>
+  </div>
+  <div class="row end"><button id="cancelPick" class="quiet" data-t="cancel"></button><button id="goShare" class="primary" disabled></button></div>
+</dialog>
+<dialog id="updateBox">
+  <h2 data-t="upTitle"></h2><p id="updateText" role="status"></p>
+  <div class="track"><div id="updateBar"></div></div>
+  <div class="row"><button class="quiet" id="updateLater" data-t="upLater"></button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

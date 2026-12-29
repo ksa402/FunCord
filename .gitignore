@@ -1,0 +1,38 @@
+node_modules/
+dist/
+target/
+.wrangler/
+.dev.vars*
+*.log
+
+# Built installers belong to the releases
+Shoof-Setup-*.exe
+
+# Never here: the key that signs updates
+*.key
+*.key.pub
+*password*.txt
+
+# Written by the build
+native/gen/
+
+# The first version (Electron), and the tests that need it
+/app/
+/test/e2e.cjs
+/test/interop.cjs
+/test/make-vectors.mjs
+/test/motion.cjs
+/test/run.sh
+
+# Parts of str0m that are not used here
+native/vendor/str0m/.cargo-ok
+native/vendor/str0m/.cargo_vcs_info.json
+native/vendor/str0m/.github/
+native/vendor/str0m/.vscode/
+native/vendor/str0m/.cargo/
+native/vendor/str0m/examples/
+native/vendor/str0m/cert.pem
+native/vendor/str0m/ssl-gen.sh
+native/vendor/str0m/ssl-req.conf
+native/vendor/str0m/README.tpl
+native/vendor/str0m/.taplo.toml

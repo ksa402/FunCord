@@ -1,0 +1,12 @@
+name: Something does not work
+description: Picture, sound, connection, the window, updates
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "What did you do, what did you expect, what came instead?" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version, description: "Settings → More", placeholder: "3.3.0" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Problem report, description: "Settings → More → Copy report. It holds no codes and no names. Never paste an invitation code here: whoever has it can enter.", render: text }

@@ -1,0 +1,73 @@
+[package]
+name = "shoof"
+version = "3.3.0"
+edition = "2024"
+description = "Rooms for sharing screens, voice and cameras, straight from one computer to the other"
+license = "MIT"
+repository = "https://github.com/ksa402/Shoof"
+publish = false
+
+[lib]
+name = "shoof_core"
+path = "src/lib.rs"
+
+[features]
+# Synthetic screen, simulated network and isolated profiles for automated tests. Never in releases.
+testing = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
+futures-util = "0.3"
+str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.9"
+if-addrs = "0.16"
+unsafe-libopus = "0.2"
+
+# Only for the `implement` macro.
+windows-core = "0.62"
+# The version `tauri` uses, for the one event it does not pass on: the death of the page.
+webview2-com = "0.39"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11",
+  "Wdk_System_SystemServices", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Media", "Win32_Networking_WinSock", "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia",
+  "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant",
+  "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+  "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+panic = "unwind"
+
+# Quick rebuilds while testing.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+debug = 1
+
+# See vendor/str0m/src/streams/register_nack.rs: wider retransmission window for high bitrates.
+[patch.crates-io]
+str0m = { path = "vendor/str0m" }

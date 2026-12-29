@@ -1,0 +1,37 @@
+# By hand, after a release: does an older installed copy really become the newest one by itself,
+# and does a backend run at home really answer through its tunnel?
+name: Update check
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Build an older copy, with a backend of its own built in
+        shell: bash
+        working-directory: native
+        env: { SHOOF_SERVER: "wss://backend.example.com" }
+        run: npx --yes @tauri-apps/cli@2.13.1 build --config '{"version":"3.2.9","bundle":{"createUpdaterArtifacts":false}}'
+      - name: Install it, open it, and wait
+        shell: pwsh
+        run: ./test/update.ps1
+  tunnel:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    env: { WRANGLER_SEND_METRICS: "false" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci
+        working-directory: server
+      - name: Real rooms through a tunnel, without any account
+        run: bash test/tunnel.sh

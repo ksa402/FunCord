@@ -1,0 +1,343 @@
+import { t as T, say, speak, lang, called } from "./i18n.js";
+import { icon } from "./icons.js";
+import { dress, remember, small } from "./faces.js";
+import { rooms } from "./room.js";
+import { mates } from "./mates.js";
+const { invoke } = window.__TAURI__.core;
+// Start and stop must reach the engine in the order they were asked for.
+let queue = Promise.resolve();
+const engine = (command, args) => (queue = queue.catch(() => {}).then(() => invoke(command, args)));
+const $ = (id) => document.getElementById(id), all = (s) => document.querySelectorAll(s);
+const stored = (key, value) => value === undefined ? localStorage.getItem(key) || "" : localStorage.setItem(key, value);
+let settings, sharing = false, watching = null, timer = null;
+for (const e of all("[data-i]")) e.prepend(icon(e.dataset.i));
+say();
+
+let invited = ""; // the room of the invitation that brought this person here
+function show(id) {
+  if (id === "home" && invited) { const code = invited; invited = ""; setTimeout(() => room.go(code)); }
+  for (const v of ["hello", "home", "room", "direct", "host", "watch"]) $(v).hidden = v !== id;
+  document.body.dataset.view = id;
+}
+function toast(text) {
+  $("toast").textContent = text; $("toast").classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("show"), 4500);
+}
+function sure(title, text, yes, fn, bad) {
+  $("sureTitle").textContent = title; $("sureText").textContent = text; $("sureYes").textContent = yes; $("sureYes").className = bad ? "danger" : "primary";
+  $("sureYes").onclick = () => { $("sure").close(); fn(); }; $("sure").showModal();
+}
+// A press outside a window closes it, except where something typed would be lost.
+for (const d of all("dialog")) d.addEventListener("mousedown", (e) => { if (e.target !== d || d.querySelector("form")) return; const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); });
+for (const b of all(".closeBox")) b.onclick = () => b.closest("dialog").close();
+
+// Browsers report a movement also when the page changes beneath a resting mouse.
+let rested = ""; addEventListener("mousemove", (e) => { const at = e.screenX + "," + e.screenY; e.moved = at !== rested; rested = at; }, true);
+
+// ---- The window's own frame ----
+let full = false;
+async function fullscreen(on = null) { full = await invoke("fullscreen", { on }); document.body.classList.toggle("full", full); return full; }
+const largeIcon = async () => { const max = await invoke("window_do", { what: "" }); $("winLarge").replaceChildren(icon(max ? "winBack" : "winLarge")); };
+for (const [id, what] of [["winSmall", "small"], ["winLarge", "large"], ["winClose", "close"]]) $(id).onclick = () => invoke("window_do", { what });
+$("titleBar").onmousedown = (e) => { if (e.button || e.target.closest("button")) return; e.preventDefault(); invoke("window_do", { what: e.detail === 2 ? "large" : "drag" }); };
+addEventListener("resize", largeIcon); largeIcon();
+
+async function renderHome() {
+  settings = await invoke("state"); remember(settings.faceKey, settings.face);
+  $("myCode").textContent = $("hostCode").textContent = settings.code;
+  if (document.activeElement !== $("name")) $("name").value = settings.name;
+  $("meHandle").textContent = settings.handle ? "@" + settings.handle : ""; if (document.activeElement !== $("myHandle")) $("myHandle").value = settings.handle; friends.paint();
+  $("meName").textContent = called(settings.name); $("faceDrop").hidden = !settings.face;
+  for (const e of [$("meFace"), ...all(".faceNow")]) { e.firstChild || e.append(document.createElement("span")); dress(e.firstChild, settings.name || "+", settings.faceKey); if (!settings.name) e.firstChild.style.setProperty("--c", "var(--raise2)"); }
+  room.renderRooms(); $("version").textContent = "Shoof " + settings.version;
+  $("friendsBox").hidden = !settings.friends.length;
+  $("friends").replaceChildren(...settings.friends.map((f) => item(called(f.name), "", [
+    [T("watch"), () => startWatch(f.code)],
+    [T("remove"), async () => { await invoke("forget_friend", { code: f.code }); renderHome(); }],
+  ])));
+}
+function item(title, detail, buttons) {
+  const li = document.createElement("li"), box = document.createElement("div"), b = document.createElement("b");
+  b.textContent = title; box.append(b);
+  if (detail) { const s = document.createElement("small"); s.textContent = detail; box.append(s); }
+  li.append(box, ...buttons.map(([text, fn]) => { const btn = document.createElement("button"); btn.textContent = text; btn.onclick = fn; return btn; }));
+  return li;
+}
+
+// ---- Who one is: name, picture, account ----
+let newFace = null; // chosen before there is a name
+for (const b of all(".facePick")) b.onclick = () => $("faceFile").click(); $("faceChange").onclick = () => $("faceFile").click();
+$("faceFile").onchange = async () => {
+  const f = $("faceFile").files[0]; $("faceFile").value = ""; if (!f) return;
+  let face; try { face = await small(f); } catch { return toast(T("badFace")); }
+  if (settings.name) return profile(settings.name, face);
+  newFace = face; for (const e of all(".faceNow")) { remember("new", face); dress(e.firstChild, "+", ""); const i = new Image(); i.src = face; e.firstChild.append(i); }
+};
+$("faceDrop").onclick = () => profile(settings.name, "");
+async function profile(name, face = null) { await invoke("set_profile", { name, face }); await renderHome(); await room.profile(); }
+$("name").onchange = () => { const n = $("name").value.trim(); if (n) profile(n); else { $("name").value = settings.name; toast(T("needName")); } };
+$("helloForm").onsubmit = async (e) => {
+  e.preventDefault(); const n = $("helloName").value.trim();
+  if (!n) { $("helloWrong").textContent = T("needName"); $("helloName").classList.remove("shake"); void $("helloName").offsetWidth; $("helloName").classList.add("shake"); return $("helloName").focus(); }
+  if (settings.signed) { const wrong = await friends.setHandle($("helloHandle").value); if (wrong) { $("helloWrong").textContent = wrong; return $("helloHandle").focus(); } }
+  await profile(n, newFace); newFace = null; show("home"); renderHome();
+};
+$("helloName").oninput = () => { $("helloWrong").textContent = ""; };
+$("keyCopy").onclick = async () => { await invoke("clipboard", { text: await invoke("account_key") }); toast(T("keyCopied")); };
+for (const b of all(".useKey")) b.onclick = () => { if (room.inside()) return toast(T("keyRoom")); $("keyInput").value = ""; $("keyNote").textContent = settings.name ? T("keyReplace") : ""; $("keyBox").showModal(); };
+$("keyPaste").onclick = async () => { $("keyInput").value = (await invoke("clipboard", { text: null })).trim(); };
+$("keyForm").onsubmit = async (e) => {
+  e.preventDefault(); $("keyNote").textContent = T("checking"); $("keyGo").disabled = true;
+  try { await invoke("account_use", { key: $("keyInput").value }); room.forgetPresence(); await renderHome(); $("keyBox").close(); $("settings").close(); show("home"); toast(T("welcomeBack", settings.name)); }
+  catch (x) { $("keyNote").textContent = T({ key: "keyBad", unknown: "keyUnknown", room: "keyRoom" }[x] || "keySilent"); }
+  $("keyGo").disabled = false;
+};
+
+// ---- Rooms: new, or with a code ----
+for (const b of all(".signOpen")) b.onclick = () => openSettings("profile");
+for (const b of all(".addRoom")) b.onclick = () => $("addBox").showModal();
+for (const [button, box, field] of [[".makeRoom", "makeBox", "newRoomName"], [".useCode", "codeBox", "joinCode"]]) for (const b of all(button)) b.onclick = () => { $("addBox").close(); $(box).showModal(); $(field).focus(); };
+
+// ---- Settings ----
+function choice(id, options, get, set, draw) {
+  const paint = () => $(id).replaceChildren(...options.map((o) => {
+    const b = document.createElement("button"); b.type = "button"; b.dataset.value = o[0]; b.setAttribute("aria-pressed", String(get() === o[0])); b.append(...(draw ? draw(o) : [T(o[1])]));
+    b.onclick = async () => { await set(o[0]); for (const x of $(id).children) x.setAttribute("aria-pressed", String(x.dataset.value === o[0])); }; return b;
+  }));
+  paint(); painters.push(paint);
+}
+const painters = [], el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+async function setLang(to) { speak(to); await invoke("set_lang", { lang: to }); for (const p of painters) p(); showMode(); await renderHome(); room.reword(); if (document.body.dataset.view === "hello") enterHello(!$("helloForm").hidden); }
+for (const id of ["langChoice", "helloLang", "firstLang"]) choice(id, [["ar", "العربية"], ["en", "English"]], () => lang, setLang, (o) => [o[1]]);
+choice("themeChoice", [["dark", "dark", "#16171b", "#1f2126"], ["black", "black", "#000", "#17181b"], ["light", "light", "#dfe2e9", "#fff"]], () => document.documentElement.dataset.theme, (v) => { document.documentElement.dataset.theme = v; invoke("set_theme", { theme: v }); },
+  (o) => { const i = document.createElement("i"); i.style.setProperty("--a", o[2]); i.style.setProperty("--b", o[3]); return [i, T(o[1])]; });
+choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
+choice("pingChoice", [["", "pAll"], ["mine", "pMine"], ["none", "pNone"]], () => stored("ping"), (v) => { stored("ping", v); room.pingChanged(); });
+choice("dockChoice", [["", "dAuto"], ["always", "dAlways"]], () => stored("dock"), (v) => { stored("dock", v); room.floating(); });
+function openSettings(tab) {
+  for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab;
+  if (tab === "voice") room.devices(); if (!$("settings").open) $("settings").showModal();
+}
+for (const b of all("#tabs button")) b.onclick = () => openSettings(b.dataset.tab);
+$("settingsButton").onclick = () => openSettings("look"); $("meButton").onclick = () => openSettings("profile");
+$("directButton").onclick = () => { $("settings").close(); if (!room.inside()) show("direct"); else toast(T("keyRoom")); }; $("directBack").onclick = () => show("home");
+$("report").onclick = async () => { await invoke("clipboard", { text: await invoke("report") }); toast(T("reportCopied")); };
+$("copyCode").onclick = $("copyCode2").onclick = async () => { await invoke("clipboard", { text: await invoke("invite", { code: settings.code }) }); toast(T("mineCopied")); };
+$("newCode").onclick = () => sure(T("newCodeTitle"), T("newCodeText"), T("newCodeYes"), async () => { await invoke("new_code"); await renderHome(); toast(T("newCodeDone")); });
+
+// ---- Someone's own server ----
+$("serverButton").onclick = () => { $("serverAddress").value = settings.server; $("serverNote").textContent = ""; $("serverUsual").hidden = !settings.server || !settings.usual; $("serverBox").showModal(); };
+async function useServer(address) {
+  $("serverNote").textContent = address ? T("serverTry") : ""; $("serverSave").disabled = true;
+  try { await invoke("set_server", { address }); await renderHome(); await friends.look(); $("serverBox").close(); toast(T(settings.server ? "serverOn" : "serverOff")); }
+  catch (e) { $("serverNote").textContent = T(e === "address" ? "serverBad" : "serverSilent"); }
+  $("serverSave").disabled = false;
+}
+$("serverForm").onsubmit = (e) => { e.preventDefault(); useServer($("serverAddress").value.trim()); };
+$("serverUsual").onclick = () => useServer("");
+
+// ---- Sharing ----
+let picked = null, inRoom = false, started = null;
+$("startShare").onclick = () => pick(false);
+async function pick(forRoom, done) {
+  inRoom = forRoom; started = done; picked = null; $("goShare").disabled = true; $("goShare").textContent = T("pickFirst");
+  $("quality").value = settings.quality; $("withAudio").checked = settings.audio; $("noVoice").checked = settings.noVoice; $("noVoice").disabled = !settings.audio;
+  $("sources").textContent = T("checking"); $("picker").showModal();
+  const sources = await invoke("list_sources");
+  let screens = 0;
+  $("sources").replaceChildren(...sources.map((s) => {
+    const b = document.createElement("button"), img = document.createElement("img"), name = document.createElement("span"), detail = document.createElement("small"), check = document.createElement("span");
+    b.className = "source"; b.type = "button"; b.setAttribute("aria-pressed", "false"); check.className = "check"; check.append(icon("check"), T("picked"));
+    img.alt = ""; if (s.image) img.src = s.image;
+    if (s.screen) screens++;
+    name.textContent = s.screen ? (s.primary ? T("mainScreen") : T("screenN", screens)) : s.name;
+    detail.textContent = s.detail; detail.dir = "ltr"; b.append(img, name, detail, check);
+    s.label = name.textContent; b.ondblclick = () => { if (!$("goShare").disabled) $("goShare").click(); };
+    b.onclick = () => { picked = s; $("goShare").disabled = false; $("goShare").textContent = T("shareIt", s.label); for (const x of $("sources").children) x.setAttribute("aria-pressed", String(x === b)); };
+    return b;
+  }));
+  if (sources[0]?.primary) $("sources").children[0].click();
+}
+$("withAudio").onchange = () => { $("noVoice").disabled = !$("withAudio").checked; };
+$("cancelPick").onclick = () => $("picker").close();
+$("goShare").onclick = async () => {
+  $("goShare").disabled = true; $("goShare").textContent = T("opening");
+  try { await engine("host_start", { source: picked.id, quality: $("quality").value, audio: $("withAudio").checked, noVoice: $("noVoice").checked, room: inRoom }); }
+  catch (e) { console.warn(e); $("goShare").disabled = false; $("goShare").textContent = T("shareIt", picked.label); return toast(T("pickFail")); }
+  $("picker").close(); settings = await invoke("state");
+  if (inRoom) return started(picked.label);
+  $("preview").src = picked.image || ""; sharing = true; last.clear();
+  show("host"); renderViewers(); clearInterval(timer); timer = setInterval(renderViewers, 1000);
+};
+async function stopShare(message) {
+  if (!sharing) return;
+  sharing = false; clearInterval(timer);
+  if (message) toast(message);
+  show("home"); renderHome(); await engine("host_stop");
+}
+$("stopShare").onclick = () => stopShare();
+
+const last = new Map();
+async function renderViewers() {
+  const s = await invoke("host_status");
+  if (!s || !sharing) return;
+  const rows = s.viewers.map((p) => {
+    const old = last.get(p.id), now = { bytes: p.bytes, frames: p.frames, ms: s.ms };
+    let detail = ["", T("connecting"), "", T("vFailed")][p.state];
+    if (p.state === 2 && old && s.ms > old.ms) { const t = (s.ms - old.ms) / 1000; detail = `${T("frames", Math.round((p.frames - old.frames) / t))} · ${(((p.bytes - old.bytes) * 8) / t / 1e6).toFixed(1)} Mbps${p.lite ? " · " + T("vLite") : ""}`; }
+    if (!old || s.ms - old.ms > 700) last.set(p.id, now);
+    return [p, detail];
+  });
+  // Rebuild only when the list changes, so buttons stay clickable and focused.
+  const key = rows.map(([p]) => p.id).join();
+  if ($("viewers").dataset.key !== key || rows.length !== $("viewers").children.length) {
+    $("viewers").dataset.key = key;
+    $("viewers").replaceChildren(...rows.map(([p]) => item(called(p.name), " ", [[T("sendOut"), () => invoke("host_kick", { id: p.id }).then(renderViewers)]])));
+  }
+  rows.forEach(([, d], i) => { if (d) $("viewers").children[i].querySelector("small").textContent = d; });
+  $("noViewers").hidden = rows.length > 0;
+  const v = s.video; $("hostInfo").textContent = v.width ? `\u2066${v.width}×${v.height} · ${v.fps} fps\u2069` : "";
+}
+
+// ---- Watching one person ----
+const format = (t) => { const [c, host] = String(t).split("@"); return plain(c) + (host === undefined ? "" : "@" + host.trim()); };
+const plain = (t) => (t.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 16).match(/.{1,4}/g) || []).join("-");
+$("paste").onclick = async () => { $("watchCode").value = format(await invoke("clipboard", { text: null })); };
+$("watchCode").onblur = () => { $("watchCode").value = format($("watchCode").value); };
+$("watchForm").onsubmit = (e) => { e.preventDefault(); startWatch($("watchCode").value); };
+const STATES = { connecting: ["connecting"], waiting: ["wWaiting", "wWaitingText"], asking: ["wAsking", "wAskingText"], reconnecting: ["wLost", "wLostText"], blocked: ["wBlocked", "wBlockedText"] };
+let live = false, barShown = true, idle;
+function setState(state) {
+  live = state === "live"; $("watchStatus").hidden = live;
+  if (!live) { const [a, b] = STATES[state]; $("statusTitle").textContent = T(a); $("statusText").textContent = b ? T(b) : ""; $("stats").textContent = ""; }
+  wake();
+}
+// The picture is a native surface above this page: the bar is the strip it leaves uncovered.
+function layout() {
+  const d = devicePixelRatio; invoke("video_layout", { visible: live && !!watching, top: full ? 0 : Math.round($("titleBar").offsetHeight * d), bar: barShown ? Math.ceil($("bar").getBoundingClientRect().height * d) : 0 });
+}
+function wake() {
+  const changed = !barShown || !live; barShown = true; clearTimeout(idle);
+  idle = setTimeout(() => { if (live && !$("bar").matches(":hover")) { barShown = false; layout(); } else if (live) wake(); }, 2500);
+  if (changed || wake.live !== live) { wake.live = live; layout(); }
+}
+addEventListener("resize", () => watching && layout());
+async function startWatch(input) {
+  const code = format(input);
+  $("hostName").textContent = settings.friends.find((f) => f.code === code)?.name || "";
+  watching = code; showMode(); show("watch"); setState("connecting");
+  try { await engine("view_start", { code, fast: fast() }); }
+  catch (e) { return stopWatch(T({ code: "codeShort", own: "codeOwn" }[e] || "sHere"), "direct"); }
+  let old = null, slowAt = 0, slowTime = performance.now();
+  clearInterval(timer);
+  timer = setInterval(async () => {
+    const s = await invoke("view_status"), now = performance.now(); if (!s) return;
+    if (old && live) {
+      const t = (now - old.now) / 1000;
+      $("stats").textContent = `${s.width}×${s.height} · ${Math.round((s.frames - old.frames) / t)} fps · ${(((s.bytes - old.bytes) * 8) / t / 1e6).toFixed(1)} Mbps · ${Math.round(s.rtt)} ms${s.slow > slowAt ? " · " + T("cantKeep") : ""}`;
+      if (now - slowTime > 15000) { slowAt = s.slow; slowTime = now; }
+    }
+    old = { ...s, now };
+  }, 1000);
+}
+async function stopWatch(message, to = "home") {
+  if (!watching) return;
+  watching = null; live = false; clearInterval(timer); clearTimeout(idle); layout();
+  if (message) toast(message);
+  if (full) fullscreen(false);
+  show(to); renderHome(); await engine("view_stop");
+}
+let once = null; const fast = () => once ?? stored("watchMode") !== "sharp", showMode = () => { $("watchMode").textContent = T(fast() ? "fast" : "sharp"); };
+$("watchMode").onclick = () => { once = !fast(); showMode(); invoke("view_mode", { fast: once }); };
+$("leave").onclick = () => stopWatch();
+$("volume").oninput = () => invoke("set_volume", { value: +$("volume").value });
+const toggleFull = () => fullscreen().then(layout);
+$("full").onclick = toggleFull; $("watch").onmousemove = (e) => { if (e.moved) wake(); };
+addEventListener("keydown", (e) => {
+  if (!watching) return;
+  wake();
+  if (e.key === "Escape") fullscreen(false).then(layout);
+  if (e.key === "f" || e.key === "F11") { e.preventDefault(); toggleFull(); }
+});
+
+// ---- Rooms ----
+const room = rooms({ invoke, engine, $, toast, show, format, home: renderHome, settings: () => settings, pick, fullscreen, isFull: () => full, sure });
+room.onVoice(() => openSettings("voice")); showMode();
+$("newRoom").onsubmit = async (e) => { e.preventDefault(); const name = $("newRoomName").value.trim() || T("roomNamePh"); $("newRoomName").value = ""; $("makeBox").close(); room.go(await invoke("new_room_code"), name); };
+$("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode").value; $("joinCode").value = ""; $("codeBox").close(); room.go(code); };
+$("joinPaste").onclick = async () => { $("joinCode").value = format(await invoke("clipboard", { text: null })); };
+
+// ---- Google, the username and friends ----
+const friends = mates({ invoke, $, all, toast, sure, stored, settings: () => settings, renderHome, enterHello, inRoom: () => room.inside(), menu: (...a) => room.actions(...a), started: () => { room.forgetPresence(); room.profile(); } });
+room.onAsk(friends.ask);
+// Which of the first screens is needed: signing in, or the name (and username), or none.
+function enterHello(plain = false) {
+  $("serverFirst").hidden = !settings.homeless;
+  if (settings.homeless) { $("signIn").hidden = $("helloForm").hidden = true; show("hello"); $("firstAddress").focus(); return true; }
+  const need = settings.signed ? !settings.handle || !settings.name : plain ? !settings.name : !stored("noAccount") || !settings.name;
+  if (!need) { if (document.body.dataset.view === "hello") show("home"); return false; }
+  const form = settings.signed || plain; $("signIn").hidden = form; $("helloForm").hidden = !form; $("handleRow").hidden = !settings.signed; $("helloBack").hidden = settings.signed || friends.google() === false; $("helloForm").querySelector(".useKey").hidden = settings.signed || friends.google() !== false;
+  $("helloTitle").textContent = T(settings.signed ? "almost" : "helloTitle"); $("helloText").textContent = T(settings.signed ? "almostText" : "helloText"); $("helloWrong").textContent = "";
+  if (!$("helloName").value) $("helloName").value = settings.name;
+  show("hello"); if (form) (settings.name ? $("helloHandle") : $("helloName")).focus(); return true;
+}
+// The public program knows no server: an invitation names one, or this person has their own.
+$("serverFirst").onsubmit = async (e) => {
+  e.preventDefault(); const text = $("firstAddress").value.trim(), [code, host] = text.includes("@") ? text.split("@") : ["", text];
+  if (!text) return $("firstAddress").focus(); if (/^([0-9a-z]{4}[- ]?){4,6}$/i.test(text)) { $("firstNote").textContent = T("firstShort"); return; }
+  $("firstNote").textContent = ""; $("firstGo").disabled = true; $("firstGo").textContent = T("serverTry");
+  try { await invoke("set_server", { address: host }); invited = plain(code).length === 19 ? format(text) : ""; await renderHome(); if (!enterHello()) show("home"); await friends.look(); }
+  catch (x) { $("firstNote").textContent = T(x === "address" ? "serverBad" : "serverSilent"); }
+  $("firstGo").disabled = false; $("firstGo").textContent = T("goOn");
+};
+$("firstAddress").oninput = () => { $("firstNote").textContent = ""; }; $("firstGuide").onclick = () => invoke("open_guide");
+$("noAccount").onclick = () => { stored("noAccount", "1"); if (!enterHello(true)) show("home"); };
+$("helloBack").onclick = () => { stored("noAccount", ""); enterHello(); };
+
+// ---- New versions ----
+let fresh = "";
+function updateNews({ state, version, part }) {
+  if (state === "getting" || state === "installing") {
+    $("updateText").textContent = T(state === "getting" ? "upGetting" : "upInstalling", version); $("updateBar").style.width = part + "%"; $("updateLater").hidden = state !== "getting";
+    if (!$("updateBox").open && !updateNews.later) $("updateBox").showModal(); return;
+  }
+  $("updateBox").close(); if (state === "ready") fresh = version;
+  $("updateButton").hidden = !fresh; $("updateButton").textContent = T("upButton", fresh);
+}
+$("updateBox").oncancel = (e) => e.preventDefault();
+$("updateLater").onclick = () => { updateNews.later = true; $("updateBox").close(); invoke("update_later"); };
+$("updateButton").onclick = async () => { $("updateButton").disabled = true; try { await invoke("update_now"); } catch (e) { toast(T(e === "room" ? "upRoom" : "upFailed")); } $("updateButton").disabled = false; };
+
+// ---- Events from the engine ----
+const ended = (message) => { room.shareEnded(message); stopShare(message); };
+const events = {
+  room: (v) => room.heard(v),
+  presence: (v) => room.presence(v),
+  tile: (v) => room.tileEvent(v),
+  update: updateNews,
+  account: () => renderHome(),
+  people: (v) => friends.hear(v),
+  "signed-out": () => { toast(T("signedOut")); renderHome(); },
+  "video-shape": ([key, w, h]) => { if (key) room.shaped(key, w / h); },
+  "video-click": (key) => { if (key) room.clicked(key); },
+  "sound-limited": (silent) => toast(T(silent ? "silentShare" : "discordHeard")),
+  "host-fatal": (code) => ended(T(code === 4001 ? "twiceShare" : "codeRefused")),
+  "host-ended": () => ended(T("shareEnded")),
+  "view-state": (s) => watching && setState(s),
+  "view-error": () => toast(T("noDecode")),
+  "host-name": async (name) => {
+    if (!watching) return;
+    $("hostName").textContent = called(name);
+    if (settings.friends.find((f) => f.code === watching)?.name === name) return;
+    await invoke("remember_friend", { code: watching, name }); settings = await invoke("state");
+  },
+  "view-fatal": (c) => stopWatch(T(c === 4010 ? "gotRemoved" : c === 4008 ? "viewersFull" : "noConnection")),
+  "video-mouse": (key) => (key ? room.moved(key) : wake()),
+  "video-menu": (v) => { if (v[0]) room.menuOn(v); },
+  "video-dblclick": (key) => { if (key) room.doubled(key); else if (!room.inside()) toggleFull(); },
+};
+await window.__TAURI__.event.listen("ui", ({ payload }) => events[payload.e]?.(payload.v));
+await renderHome(); { const news = await invoke("update_news"); if (news) updateNews(news); } friends.hear(await invoke("people_now")); if (!enterHello()) show("home"); room.renderRooms(); friends.look();
+await invoke("watch_rooms");
+const back = await invoke("came_back");
+if (back.died) { toast(T("pageDied")); if (back.room) room.go(back.room); }
