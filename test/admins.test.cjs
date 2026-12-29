@@ -5,7 +5,7 @@ const person = (d) => ({ token: hex(32), mark: hex(32), d });
 function open(kind, p, id = hex(16)) {
   const ws = new WebSocket(`${base}/${kind}/${room}/${id}`, p ? ["shoof1", p.token, p.mark] : ["shoof1"]), seen = []; ws.id = id; ws.seen = seen;
   ws.on("message", (m) => seen.push(JSON.parse(m))); ws.on("error", () => {}); ws.closed = new Promise((r) => ws.on("close", (c) => r(c))); ws.say = (m) => ws.send(JSON.stringify(m));
-  ws.last = async (test, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) { const m = seen.findLast(test); if (m) return m; } throw new Error("nothing matched: " + test + JSON.stringify(seen).slice(0, 600)); };
+  ws.last = async (test, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) { const m = seen.findLast(test); if (m) return m; } throw new Error("nothing matched: " + test + JSON.stringify(seen).slice(-700)); };
   return ws;
 }
 const names = (l) => l.map((x) => x.d).sort().join();

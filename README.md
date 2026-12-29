@@ -12,7 +12,7 @@
 
 [Download](https://github.com/ksa402/FunCord/releases/latest) · [Run it for your friends](docs/self-hosting.md) · [How it works](docs/how-it-works.md) · [العربية](README.ar.md)
 
-<img src="docs/images/room-en.png" width="820" alt="A room with two shared screens and four people">
+<img src="docs/images/room-dark.png" width="820" alt="A room with two shared screens and four people">
 
 </div>
 
@@ -34,7 +34,42 @@
 - **Watching only.** There is no code in it that receives mouse or keyboard control.
 - Arabic and English; dark grey, black and white.
 
-<img src="docs/images/friends-en.png" width="560" alt="Friends in the light look">
+## How it looks
+
+The program's own interface, with made-up people and screens.
+
+### Servers, rooms and friends
+
+Every server has its rooms, and shows who is in each and who is sharing before you enter. A green dot means a friend is online.
+
+| A server and its rooms | Your friends |
+| --- | --- |
+| <img src="docs/images/servers.png" width="400" alt="A server with four rooms, the people in them and who is live"> | <img src="docs/images/friends.png" width="400" alt="The list of friends, with one asking to be added"> |
+
+### Sharing a screen
+
+Pick a whole screen or one window, then the quality and the sound. The picture can be as sharp as your screen itself.
+
+<img src="docs/images/picker.png" width="720" alt="Choosing what to share, with quality and sound">
+
+### Two ways to watch
+
+Every viewer chooses, for all screens or just for one:
+
+| Less delay | Higher quality |
+| --- | --- |
+| Almost live, for games and talking. The picture may soften when the network is weak. | The clearest picture, a second or more late, for films and lessons. |
+| <img src="docs/images/share-less-delay.png" width="400" alt="A shared screen with less delay chosen"> | <img src="docs/images/share-higher-quality.png" width="400" alt="A shared screen with higher quality chosen"> |
+
+### Sound and settings
+
+| The arrow beside the microphone | Settings |
+| --- | --- |
+| <img src="docs/images/sound.png" width="400" alt="Sound devices, volumes, the input level and deafen"> | <img src="docs/images/settings-screens.png" width="400" alt="The settings, open at screens"> |
+
+### The black look
+
+<img src="docs/images/room-black.png" width="820" alt="The same room in black">
 
 ## Install
 
