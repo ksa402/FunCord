@@ -15,12 +15,12 @@ const nameOf = (v) => [...String(v ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
 
 // ---- The pages the browser goes through ----
 const WORDS = {
-  ar: { done: "تم الدخول", back: "ارجع لشوف، وتقدر تقفل هذي الصفحة.", fail: "ما كمل الدخول", again: "ارجع لشوف وجرّب مرة ثانية.", off: "الدخول بحساب قوقل غير مفعّل على هذا الخادم." },
-  en: { done: "You are signed in", back: "Go back to Shoof. You can close this page.", fail: "Sign-in did not finish", again: "Go back to Shoof and try again.", off: "Google sign-in is not set up on this server." },
+  ar: { done: "تم الدخول", back: "ارجع لـ FunCord، وتقدر تقفل هذي الصفحة.", fail: "ما كمل الدخول", again: "ارجع لـ FunCord وجرّب مرة ثانية.", off: "الدخول بحساب قوقل غير مفعّل على هذا الخادم." },
+  en: { done: "You are signed in", back: "Go back to FunCord. You can close this page.", fail: "Sign-in did not finish", again: "Go back to FunCord and try again.", off: "Google sign-in is not set up on this server." },
 };
 function page(lang, title, text, status = 200) {
   const w = WORDS[lang] || WORDS.ar, dir = lang === "en" ? "ltr" : "rtl";
-  return new Response(`<!doctype html><html lang="${lang === "en" ? "en" : "ar"}" dir="${dir}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Shoof</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;background:#1f2126;color:#f1f2f4;font:18px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px}h1{font-size:30px;margin:0 0 8px}p{margin:0;color:#a4a9b4}</style><h1>${w[title]}</h1><p>${w[text]}</p></html>`,
+  return new Response(`<!doctype html><html lang="${lang === "en" ? "en" : "ar"}" dir="${dir}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FunCord</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;background:#1f2126;color:#f1f2f4;font:18px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px}h1{font-size:30px;margin:0 0 8px}p{margin:0;color:#a4a9b4}</style><h1>${w[title]}</h1><p>${w[text]}</p></html>`,
     { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "referrer-policy": "no-referrer", "cache-control": "no-store" } });
 }
 const people = (env) => env.PEOPLE.get(env.PEOPLE.idFromName("all"));

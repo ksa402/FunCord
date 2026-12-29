@@ -2,7 +2,7 @@
 use crate::viewer::Stats;
 use anyhow::Result;
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -10,6 +10,7 @@ use unsafe_libopus::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::System::Com::*;
 
 const FRAME: usize = 480; // 10 ms
@@ -32,10 +33,40 @@ pub(crate) fn format() -> WAVEFORMATEXTENSIBLE {
     }
 }
 
+/// The chosen speaker by its Windows name, and how often that changed. Only for listening: what is shared is always
+/// the sound of the default one.
+static SPEAKER: Mutex<String> = Mutex::new(String::new());
+static CHOSEN: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_speaker(name: &str) {
+    let mut now = SPEAKER.lock().unwrap();
+    if *now != name {
+        *now = name.to_string();
+        CHOSEN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+unsafe fn speaker(devices: &IMMDeviceEnumerator, name: &str) -> Option<IMMDevice> {
+    unsafe {
+        let all = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
+        (0..all.GetCount().ok()?).filter_map(|i| all.Item(i).ok()).find(|d| {
+            let label = d.OpenPropertyStore(STGM_READ).and_then(|s| s.GetValue(&PKEY_Device_FriendlyName)).map(|v| v.to_string()).unwrap_or_default();
+            !label.is_empty() && name.starts_with(&label) // the page may add the maker's number at the end
+        })
+    }
+}
+
 pub fn open(extra: u32, buffer_ms: i64) -> Result<IAudioClient> {
+    unsafe { open_on(None, extra, buffer_ms) }
+}
+
+unsafe fn open_on(name: Option<&str>, extra: u32, buffer_ms: i64) -> Result<IAudioClient> {
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let device = match name.filter(|n| !n.is_empty()).and_then(|n| speaker(&devices, n)) {
+            Some(d) => d,
+            None => devices.GetDefaultAudioEndpoint(eRender, eConsole)?,
+        };
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let flags = extra | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, buffer_ms * 10_000, 0, &format() as *const _ as *const WAVEFORMATEX, None)?;
@@ -47,7 +78,7 @@ pub fn open(extra: u32, buffer_ms: i64) -> Result<IAudioClient> {
 pub struct Mode {
     /// Leave out Discord and the like.
     pub no_voice: bool,
-    /// Leave out Shoof itself: in a room it plays the others' voices and screens.
+    /// Leave out FunCord itself: in a room it plays the others' voices and screens.
     pub not_us: bool,
 }
 
@@ -193,7 +224,9 @@ fn stretch(pcm: &[f32], frames: usize, out: &mut VecDeque<f32>) {
 
 unsafe fn play_device(rx: &Packets, decoder: *mut OpusDecoder, volume: &AtomicU32, stats: &Stats) -> Result<bool> {
     unsafe {
-        let client = open(0, 60)?;
+        let chosen = CHOSEN.load(Ordering::Relaxed);
+        let name = SPEAKER.lock().unwrap().clone();
+        let client = open_on(Some(&name), 0, 60)?;
         let writer: IAudioRenderClient = client.GetService()?;
         let size = client.GetBufferSize()?;
         let mut queue: VecDeque<f32> = VecDeque::new();
@@ -203,6 +236,9 @@ unsafe fn play_device(rx: &Packets, decoder: *mut OpusDecoder, volume: &AtomicU3
         let mut average = 0.0; // smoothed delay, in samples
         client.Start()?;
         loop {
+            if chosen != CHOSEN.load(Ordering::Relaxed) {
+                return Ok(false); // another speaker was chosen: open it
+            }
             // Capture and compression put the picture about 15 ms behind the sound.
             let target = (stats.cushion_us.load(Ordering::Relaxed) as f64 / 1000.0 + 15.0).max(if stats.fast.load(Ordering::Relaxed) { 60.0 } else { 100.0 }) * 48.0;
             loop {

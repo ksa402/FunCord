@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 use crate::rtp_::{Nack, NackEntry, ReportList, SeqNo};
 
 /// Number of out of order packets we keep track of for reports
-// Shoof: 100 packets is a single frame at 45 Mbps, too short to recover losses on real links.
+// FunCord: 100 packets is a single frame at 45 Mbps, too short to recover losses on real links.
 const MAX_MISORDER: u64 = 8000;
 
 /// The max number of NACKs we perform for a single packet
-// Shoof: the viewer waits a second or more, so keep asking through a short outage (was 5).
+// FunCord: the viewer waits a second or more, so keep asking through a short outage (was 5).
 const MAX_NACKS: u8 = 32;
 
 pub(super) const DEFAULT_RTT: Duration = Duration::from_millis(100);
@@ -43,7 +43,7 @@ impl PacketStatus {
             && self
                 .last_nack_at
                 .is_none_or(|last| {
-                    // Shoof: after a few tries ask at most every 50 ms, which spans about 1.5 s.
+                    // FunCord: after a few tries ask at most every 50 ms, which spans about 1.5 s.
                     let wait = if self.nack_count > 4 { retry_interval.max(Duration::from_millis(50)) } else { retry_interval };
                     now.saturating_duration_since(last) >= wait
                 })

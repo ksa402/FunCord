@@ -22,9 +22,9 @@ pub mod wifi;
 /// Everything the user interface needs to hear about, as (event, json).
 pub type Ui = std::sync::Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 
-/// The server a build comes with, for whoever hands the program to friends: SHOOF_SERVER while building.
+/// The server a build comes with, for whoever hands the program to friends: FUNCORD_SERVER while building.
 /// The public build has none, and asks for one.
-pub const BUILT_IN: Option<&str> = option_env!("SHOOF_SERVER");
+pub const BUILT_IN: Option<&str> = option_env!("FUNCORD_SERVER");
 
 pub(crate) fn short_name(value: &serde_json::Value) -> String {
     let name: String = value.as_str().unwrap_or("").trim().chars().filter(|c| !c.is_control()).take(32).collect();

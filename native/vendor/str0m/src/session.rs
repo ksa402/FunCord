@@ -45,7 +45,7 @@ use crate::{RtcConfig, RtcError};
 
 /// Minimum interval between NACK polls. Per-packet retries also wait for RTT.
 /// Keep this high enough to avoid additional problems in very bad network conditions.
-// Shoof: ask for lost packets sooner (was 33 ms, two whole frames).
+// FunCord: ask for lost packets sooner (was 33 ms, two whole frames).
 const NACK_MIN_INTERVAL: Duration = Duration::from_millis(8);
 
 /// Delay between reports of TWCC. This is deliberately very low.
@@ -202,7 +202,7 @@ impl Session {
             last_twcc: already_happened(),
             twcc: 0,
             twcc_rx_register: TwccRecvRegister::new(100),
-            // Shoof: was 1000 packets, half a second at 20 Mbps. Once a router queued more than that, every report
+            // FunCord: was 1000 packets, half a second at 20 Mbps. Once a router queued more than that, every report
             // was about forgotten packets, so the estimate never came down again and the picture froze for good.
             twcc_tx_register: TwccSendRegister::new(40_000),
             max_rx_seq_lookup: HashMap::new(),
@@ -377,7 +377,7 @@ impl Session {
                 self.pacer.start_probe(probe_config);
             }
         }
-        // Shoof: slow down when reports stop coming.
+        // FunCord: slow down when reports stop coming.
         if self.bwe.as_mut().is_some_and(|b| b.tick(now)) {
             self.configure_pacer();
         }

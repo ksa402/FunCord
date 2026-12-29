@@ -15,7 +15,7 @@ use super::{CodecDepacketizer, CodecExtra, Depacketizer, PacketError};
 
 // Bound incomplete frames as well as complete frames waiting for reordering.
 // 4,096 packets allow roughly 5 MB of payload at a typical 1,200-byte packet size.
-// Shoof: doubled, for one or two seconds of high-bitrate video.
+// FunCord: doubled, for one or two seconds of high-bitrate video.
 const MAX_BUFFERED_PACKETS: usize = 8192;
 
 #[derive(Clone, PartialEq, Eq)]

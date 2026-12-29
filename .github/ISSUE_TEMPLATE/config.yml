@@ -1,3 +1,3 @@
 blank_issues_enabled: true
 contact_links:
-  - { name: Report a weakness privately, url: "https://github.com/ksa402/Shoof/security/advisories/new", about: Please do not open a public issue for it. }
+  - { name: Report a weakness privately, url: "https://github.com/ksa402/FunCord/security/advisories/new", about: Please do not open a public issue for it. }

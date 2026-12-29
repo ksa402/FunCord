@@ -28,10 +28,10 @@ jobs:
       - name: Collect
         run: |
           mkdir out; b=native/target/release/bundle/nsis
-          cp "$b"/*_"$V"_x64-setup.exe "out/Shoof-Setup-$V.exe"; cp "$b"/*_"$V"_x64-setup.exe.sig "out/Shoof-Setup-$V.exe.sig"
-          node scripts/latest.mjs "out/Shoof-Setup-$V.exe" "$GITHUB_REPOSITORY" out/latest.json
+          cp "$b"/*_"$V"_x64-setup.exe "out/FunCord-Setup-$V.exe"; cp "$b"/*_"$V"_x64-setup.exe.sig "out/FunCord-Setup-$V.exe.sig"
+          node scripts/latest.mjs "out/FunCord-Setup-$V.exe" "$GITHUB_REPOSITORY" out/latest.json
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with: { subject-path: "out/Shoof-Setup-*.exe" }
+        with: { subject-path: "out/FunCord-Setup-*.exe" }
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Shoof $V" --notes-file out/notes.md --verify-tag out/*.exe out/*.sig out/latest.json
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "FunCord $V" --notes-file out/notes.md --verify-tag out/*.exe out/*.sig out/latest.json

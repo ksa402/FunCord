@@ -49,7 +49,7 @@ async function renderHome() {
   $("meHandle").textContent = settings.handle ? "@" + settings.handle : ""; if (document.activeElement !== $("myHandle")) $("myHandle").value = settings.handle; friends.paint();
   $("meName").textContent = called(settings.name); $("faceDrop").hidden = !settings.face;
   for (const e of [$("meFace"), ...all(".faceNow")]) { e.firstChild || e.append(document.createElement("span")); dress(e.firstChild, settings.name || "+", settings.faceKey); if (!settings.name) e.firstChild.style.setProperty("--c", "var(--raise2)"); }
-  room.renderRooms(); $("version").textContent = "Shoof " + settings.version;
+  room.renderRooms(); $("version").textContent = "FunCord " + settings.version;
   $("friendsBox").hidden = !settings.friends.length;
   $("friends").replaceChildren(...settings.friends.map((f) => item(called(f.name), "", [
     [T("watch"), () => startWatch(f.code)],
@@ -268,8 +268,8 @@ $("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode")
 $("joinPaste").onclick = async () => { $("joinCode").value = format(await invoke("clipboard", { text: null })); };
 
 // ---- Google, the username and friends ----
-const friends = mates({ invoke, $, all, toast, sure, stored, settings: () => settings, renderHome, enterHello, inRoom: () => room.inside(), menu: (...a) => room.actions(...a), started: () => { room.forgetPresence(); room.profile(); } });
-room.onAsk(friends.ask);
+const friends = mates({ invoke, $, all, toast, sure, stored, settings: () => settings, renderHome, enterHello, inRoom: () => room.inside(), menu: (...a) => room.actions(...a), tabbed: () => room.renderRooms(), started: () => { room.forgetPresence(); room.profile(); } });
+room.onAsk(friends.ask); room.onServer(() => friends.turn("rooms"));
 // Which of the first screens is needed: signing in, or the name (and username), or none.
 function enterHello(plain = false) {
   $("serverFirst").hidden = !settings.homeless;
@@ -340,4 +340,4 @@ await window.__TAURI__.event.listen("ui", ({ payload }) => events[payload.e]?.(p
 await renderHome(); { const news = await invoke("update_news"); if (news) updateNews(news); } friends.hear(await invoke("people_now")); if (!enterHello()) show("home"); room.renderRooms(); friends.look();
 await invoke("watch_rooms");
 const back = await invoke("came_back");
-if (back.died) { toast(T("pageDied")); if (back.room) room.go(back.room); }
+if (back.died) { toast(T("pageDied")); if (back.room) room.go(back.room, undefined, stored("at:" + back.room)); }

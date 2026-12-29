@@ -995,6 +995,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "funcord"
+version = "3.4.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "base64 0.22.1",
+ "futures-util",
+ "hkdf",
+ "hmac",
+ "if-addrs",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "str0m",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-updater",
+ "tokio",
+ "tokio-tungstenite",
+ "unsafe-libopus",
+ "webview2-com",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3110,33 +3137,6 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "shoof"
-version = "3.3.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "base64 0.22.1",
- "futures-util",
- "hkdf",
- "hmac",
- "if-addrs",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "str0m",
- "tauri",
- "tauri-build",
- "tauri-plugin-updater",
- "tokio",
- "tokio-tungstenite",
- "unsafe-libopus",
- "webview2-com",
- "windows",
- "windows-core",
-]
 
 [[package]]
 name = "simd-adler32"

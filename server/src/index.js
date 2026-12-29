@@ -52,15 +52,18 @@ function reject(code, reason) {
 }
 const speaks = (request) => (request.headers.get("Sec-WebSocket-Protocol") || "").split(",")[0].trim() === PROTOCOL;
 
-// A room. Members choose their own random id, so a brief reconnection keeps it. Those who have the room saved but
-// are not inside watch from outside (/peek) and see who is in. Names travel sealed: only holders of the code read them.
+// What the program calls a server: a few people and one or more rooms. Everyone is in one room at a time, hears only
+// that one, and goes from one to another freely. Members choose their own random id, so a brief reconnection keeps it.
+// Those who have the server saved watch from outside (/peek) and see who is in which room. Names travel sealed: only
+// holders of the code read them.
 //
-// The first to enter owns the room and may appoint admins; both may name it, silence people, send them out or ban them. A person is known
-// by the hash of a secret made for this room only, a computer by a mark made for this room only.
-const MAX_MEMBERS = 24; // besides the one entering
+// The first to enter owns it and may appoint admins; both may make, name and remove rooms, carry people from one to
+// another, silence them, send them out or ban them. A person is known by the hash of a secret made for this server
+// only, a computer by a mark made for this server only. Versions before 3.4 know of one room: the first.
+const MAX_MEMBERS = 100, MAX_IN_ROOM = 25, MAX_ROOMS = 50;
 const MAX_WATCHERS = 200, MAX_CARD = 800, MAX_BANS = 200;
 const PARTY_TTL = 365 * 24 * 3600 * 1000;
-const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "" }); // the name is sealed, like everyone's
+const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", rooms: [{ id: "main", d: "" }] }); // the name is sealed, like everyone's
 const HEX64 = /^[0-9a-f]{64}$/, sealed = (d) => (typeof d === "string" && d.length <= MAX_CARD ? d : "");
 export class Party extends DurableObject {
   constructor(ctx, env) {
@@ -71,7 +74,8 @@ export class Party extends DurableObject {
   open(tag, except) {
     return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN && ws !== except);
   }
-  members(except) { return this.open("in", except); }
+  // `at`: only those in this room.
+  members(except, at) { const all = this.open("in", except); return at === undefined ? all : all.filter((ws) => ws.deserializeAttachment().at === at); }
   role(pid) { return !pid ? "" : pid === this.room.owner ? "owner" : this.room.admins.some((a) => a.pid === pid) ? "admin" : ""; }
   banned(pid, mark) {
     if (this.role(pid)) return false;
@@ -79,15 +83,15 @@ export class Party extends DurableObject {
     return !pid ? this.room.bans.length > 0 : this.room.bans.some((b) => b.pid === pid || (mark && b.mark === mark));
   }
   roles(pid) {
-    const { owner, admins, bans, mutes, name } = this.room;
-    return { owner, admins, mutes, name, bans: this.role(pid) ? bans.map(({ pid, d }) => ({ pid, d })) : [] };
+    const { owner, admins, bans, mutes, name, rooms } = this.room;
+    return { owner, admins, mutes, name, rooms, bans: this.role(pid) ? bans.map(({ pid, d }) => ({ pid, d })) : [] };
   }
   async fetch(request) {
     if (!speaks(request)) return new Response("bad protocol", { status: 400 });
-    const [, path, , id] = new URL(request.url).pathname.split("/"), watching = path === "peek";
+    const url = new URL(request.url), [, path, , id] = url.pathname.split("/"), watching = path === "peek";
     const [, token, mark] = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((x) => x.trim());
     const known = HEX64.test(token || ""), pid = known ? (await sha256(token)).slice(0, 32) : "";
-    const who = { id, pid, mark: known && HEX64.test(mark || "") ? mark : "", card: "", windowStart: Date.now(), count: 0 };
+    const who = { id, pid, mark: known && HEX64.test(mark || "") ? mark : "", card: "", at: "", windowStart: Date.now(), count: 0 };
     if (watching && !known) return reject(4003, "unauthorized");
     if (this.banned(pid, who.mark)) {
       const [client, server] = Object.values(new WebSocketPair());
@@ -95,29 +99,46 @@ export class Party extends DurableObject {
       return accept(client);
     }
     const old = this.ctx.getWebSockets(id), tag = watching ? "watch" : "in", others = this.open(tag).filter((ws) => !old.includes(ws));
-    if (others.length >= (watching ? MAX_WATCHERS : MAX_MEMBERS)) return reject(4008, "full");
+    if (!watching) {
+      const known = (at) => this.room.rooms.some((r) => r.id === at) && at, before = old.map((ws) => ws.deserializeAttachment().at).at(-1);
+      who.at = known(url.searchParams.get("at")) || known(before) || this.room.rooms[0].id;
+    }
+    const beside = others.filter((ws) => ws.deserializeAttachment().at === who.at);
+    if (others.length >= (watching ? MAX_WATCHERS : MAX_MEMBERS) || (!watching && beside.length >= MAX_IN_ROOM)) return reject(4008, "full");
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [id, tag]);
     server.serializeAttachment(who);
     for (const ws of old) ws.close(4001, "replaced");
     if (watching) {
-      server.send(JSON.stringify({ t: "hello", you: pid }));
+      this.hello(server, pid);
       server.send(this.inside());
       return accept(client);
     }
     if (pid && !this.room.owner) { this.room.owner = pid; await this.save(); }
     await this.ctx.storage.setAlarm(Date.now() + PARTY_TTL);
-    const people = others.map((ws) => { const a = ws.deserializeAttachment(); return { id: a.id, pid: a.pid }; });
-    server.send(JSON.stringify({ t: "welcome", ids: people.map((p) => p.id), people, you: pid, ...this.roles(pid) }));
-    for (const ws of others) ws.send(JSON.stringify({ t: "join", id, pid }));
+    this.welcome(server, who, beside);
     this.news();
     return accept(client);
+  }
+  hello(ws, pid) { ws.send(JSON.stringify({ t: "hello", you: pid, role: this.role(pid) })); }
+  welcome(ws, { id, pid, at }, beside, moved) {
+    const people = beside.map((ws) => { const a = ws.deserializeAttachment(); return { id: a.id, pid: a.pid }; });
+    ws.send(JSON.stringify({ t: "welcome", ids: people.map((p) => p.id), people, you: pid, at, moved, ...this.roles(pid) }));
+    for (const other of beside) other.send(JSON.stringify({ t: "join", id, pid }));
+  }
+  // From one room to another, without leaving the server. Says whether there was a place.
+  place(ws, at, always) {
+    const who = ws.deserializeAttachment(); if (who.at === at || !this.room.rooms.some((r) => r.id === at)) return true;
+    const beside = this.members(ws, at); if (beside.length >= MAX_IN_ROOM && !always) return false;
+    for (const other of this.members(ws, who.at)) other.send(JSON.stringify({ t: "leave", id: who.id, removed: true }));
+    who.at = at; ws.serializeAttachment(who); this.welcome(ws, who, beside, true);
+    return true;
   }
   save() { return this.ctx.storage.put("room", this.room); }
   // What those outside see: who is in, and who else has the program open.
   inside(except) {
-    const list = (tag) => this.open(tag, except).map((ws) => { const { pid, card } = ws.deserializeAttachment(); return { pid, d: card }; });
-    return JSON.stringify({ t: "inside", name: this.room.name, people: list("in"), online: list("watch") });
+    const list = (tag) => this.open(tag, except).map((ws) => { const { pid, card, at } = ws.deserializeAttachment(); return { pid, d: card, at }; });
+    return JSON.stringify({ t: "inside", name: this.room.name, rooms: this.room.rooms, people: list("in"), online: list("watch") });
   }
   news(except) {
     const watchers = this.open("watch", except); if (!watchers.length) return;
@@ -126,9 +147,11 @@ export class Party extends DurableObject {
   }
   tellRoles() { for (const ws of this.members()) ws.send(JSON.stringify({ t: "roles", ...this.roles(ws.deserializeAttachment().pid) })); }
   // Commands about people. The owner may do everything, admins may remove those who are neither.
-  async command(from, m) {
+  async command(from, m, ws) {
+    if (m.t === "go") { if (!this.place(ws, m.at)) ws.send(JSON.stringify({ t: "full" })); return this.news(); }
     const mine = this.role(from.pid); if (!mine) return;
-    const target = typeof m.id === "string" ? this.members().map((ws) => ws.deserializeAttachment()).find((a) => a.id === m.id) : null;
+    const everyone = this.members().map((ws) => ws.deserializeAttachment());
+    const target = everyone.find((a) => a.id === m.id) || (typeof m.pid === "string" && m.pid && everyone.find((a) => a.pid === m.pid)) || null;
     const pid = target ? target.pid : typeof m.pid === "string" ? m.pid : "";
     if (m.t === "kick" && target) {
       const theirs = this.role(pid);
@@ -143,7 +166,7 @@ export class Party extends DurableObject {
         const a = ws.deserializeAttachment();
         if (a.id !== target.id && !(pid && a.pid === pid) && !(m.ban && this.banned(a.pid, a.mark))) continue;
         ws.send(JSON.stringify({ t: "removed", ban: !!m.ban })); ws.close(4010, "removed");
-        for (const other of this.members(ws)) other.send(JSON.stringify({ t: "leave", id: a.id, removed: true }));
+        for (const other of this.members(ws, a.at)) other.send(JSON.stringify({ t: "leave", id: a.id, removed: true }));
       }
       if (m.ban) this.tellRoles();
       this.news();
@@ -154,6 +177,18 @@ export class Party extends DurableObject {
       this.room.mutes = this.room.mutes.filter((x) => x.pid !== pid);
       if (m.on && target) this.room.mutes = [...this.room.mutes, { pid, d: sealed(m.d) }].slice(-MAX_BANS);
       await this.save(); this.tellRoles();
+    } else if (m.t === "move" && target) {
+      const theirs = this.role(pid); if (target.id !== from.id && (theirs === "owner" || (theirs && mine !== "owner"))) return;
+      const place = this.members().find((x) => x.deserializeAttachment().id === target.id);
+      if (!this.place(place, m.at)) ws.send(JSON.stringify({ t: "full" })); this.news();
+    } else if (m.t === "room-add" && sealed(m.d) && this.room.rooms.length < MAX_ROOMS) {
+      this.room.rooms = [...this.room.rooms, { id: crypto.randomUUID().slice(0, 8), d: sealed(m.d) }]; await this.save(); this.tellRoles(); this.news();
+    } else if (m.t === "room-name" && sealed(m.d)) {
+      this.room.rooms = this.room.rooms.map((r) => (r.id === m.at ? { ...r, d: sealed(m.d) } : r)); await this.save(); this.tellRoles(); this.news();
+    } else if (m.t === "room-drop" && this.room.rooms.length > 1 && this.room.rooms.some((r) => r.id === m.at)) {
+      this.room.rooms = this.room.rooms.filter((r) => r.id !== m.at); await this.save();
+      for (const inside of this.members(null, m.at)) this.place(inside, this.room.rooms[0].id, true);
+      this.tellRoles(); this.news();
     } else if (m.t === "name" && sealed(m.d)) {
       this.room.name = sealed(m.d); await this.save(); this.tellRoles(); this.news();
     } else if (m.t === "unban") {
@@ -162,6 +197,7 @@ export class Party extends DurableObject {
       this.room.admins = this.room.admins.filter((a) => a.pid !== pid);
       if (m.on && target) this.room.admins.push({ pid, d: sealed(m.d) });
       await this.save(); this.tellRoles();
+      for (const x of this.open("watch")) if (x.deserializeAttachment().pid === pid) this.hello(x, pid);
     }
   }
   async webSocketMessage(ws, raw) {
@@ -176,15 +212,16 @@ export class Party extends DurableObject {
       if (from.card === sealed(m.d)) return;
       from.card = sealed(m.d); ws.serializeAttachment(from); return this.news();
     }
-    if (this.ctx.getTags(ws).includes("watch")) return;
-    if (typeof m?.t === "string") return this.command(from, m);
+    // From outside, admins may arrange the rooms and carry people between them.
+    if (this.ctx.getTags(ws).includes("watch") && !["move", "room-add", "room-name", "room-drop", "name"].includes(m?.t)) return;
+    if (typeof m?.t === "string") return this.command(from, m, ws);
     if (typeof m?.to !== "string" || typeof m.d !== "string" || !/^[0-9a-f]{32}$/.test(m.to)) return;
-    for (const target of this.open(m.to)) target.send(JSON.stringify({ t: "sig", from: from.id, d: m.d }));
+    for (const target of this.open(m.to)) if (target.deserializeAttachment().at === from.at) target.send(JSON.stringify({ t: "sig", from: from.id, d: m.d }));
   }
   gone(ws) {
-    const { id } = ws.deserializeAttachment();
+    const { id, at } = ws.deserializeAttachment();
     if (this.open(id, ws).length) return;
-    if (this.ctx.getTags(ws).includes("in")) for (const other of this.members(ws)) other.send(JSON.stringify({ t: "leave", id }));
+    if (this.ctx.getTags(ws).includes("in")) for (const other of this.members(ws, at)) other.send(JSON.stringify({ t: "leave", id }));
     this.news(ws);
   }
   webSocketClose(ws, code) {

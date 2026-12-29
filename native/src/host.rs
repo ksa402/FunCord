@@ -46,7 +46,7 @@ pub struct Options {
     pub max_size: (u32, u32),
     pub fps: u32,
     pub audio: bool,
-    /// Sharing in a room, where Shoof itself also plays the others' sound.
+    /// Sharing in a room, where FunCord itself also plays the others' sound.
     pub room: bool,
     /// Leave out the sound of voice programs (Discord).
     pub no_voice: bool,
@@ -358,8 +358,8 @@ async fn connection(
         rtc.add_local_candidate(c);
     }
     let mut api = rtc.sdp_api();
-    let video = api.add_media(MediaKind::Video, Direction::SendOnly, Some("shoof".into()), Some("screen".into()), None);
-    let sound = shared.audio.then(|| api.add_media(MediaKind::Audio, Direction::SendOnly, Some("shoof".into()), Some("sound".into()), None));
+    let video = api.add_media(MediaKind::Video, Direction::SendOnly, Some("funcord".into()), Some("screen".into()), None);
+    let sound = shared.audio.then(|| api.add_media(MediaKind::Audio, Direction::SendOnly, Some("funcord".into()), Some("sound".into()), None));
     let (offer, pending) = api.apply().context("no offer")?;
     let mut pending: Option<SdpPendingOffer> = Some(pending);
     say(room, out, id, json!({ "type": "offer", "sdp": offer.to_sdp_string(), "name": shared.name }));

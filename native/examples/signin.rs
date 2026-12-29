@@ -1,6 +1,6 @@
 //! Signs in the way the program does, without a window: signin.exe ws://server. Prints the address a browser would open. (test/people.test.cjs)
 use serde_json::{Value, json};
-use shoof_core::people;
+use funcord_core::people;
 use std::sync::Arc;
 #[tokio::main]
 async fn main() {

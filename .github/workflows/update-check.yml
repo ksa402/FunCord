@@ -16,7 +16,7 @@ jobs:
       - name: Build an older copy, with a backend of its own built in
         shell: bash
         working-directory: native
-        env: { SHOOF_SERVER: "wss://backend.example.com" }
+        env: { FUNCORD_SERVER: "wss://backend.example.com" }
         run: npx --yes @tauri-apps/cli@2.13.1 build --config '{"version":"3.2.9","bundle":{"createUpdaterArtifacts":false}}'
       - name: Install it, open it, and wait
         shell: pwsh

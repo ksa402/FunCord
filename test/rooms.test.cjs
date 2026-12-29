@@ -17,7 +17,7 @@ const old = ({ t, id, ids }) => (t === "join" ? { t, id } : { t, ids }); // what
   A.send(JSON.stringify({ to: b, d: "x" })); assert.deepEqual(await B.next(), { t: "sig", from: a, d: "x" }); console.log("ok members meet and talk");
   const A2 = join(a); await A2.next(); assert.equal(await A.closed, 4001); assert.deepEqual(old(await B.next()), { t: "join", id: a });
   C.close(); assert.deepEqual(await B.next(), { t: "leave", id: c }); console.log("ok reconnecting keeps the member, leaving is told");
-  const more = Array.from({ length: 23 }, () => join(hex(16)));
+  const more = Array.from({ length: 24 }, () => join(hex(16)));
   assert.equal(await Promise.race([Promise.any(more.map((m) => m.closed)), new Promise((r) => setTimeout(r, 8000))]), 4008); console.log("ok member cap");
   const id = hex(32), x = open(`/relay/${id}/a`), y = open(`/relay/${id}/b`); await x.ready; await y.ready;
   const data = crypto.randomBytes(70000), t = Date.now(); x.send(data); assert.ok(data.equals(await y.next())); y.send(Buffer.from([1])); assert.equal((await x.next()).length, 1); console.log("ok relay both ways", Date.now() - t, "ms");

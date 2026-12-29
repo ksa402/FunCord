@@ -1,5 +1,5 @@
 //! Capture -> scale -> encode -> decode on this machine. bench <WxH | \\.\DISPLAYn> <out WxH> <mbps> [sw]
-use shoof_core::{capture::*, decode::Decoder, encode::*, gpu::Scaler};
+use funcord_core::{capture::*, decode::Decoder, encode::*, gpu::Scaler};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};

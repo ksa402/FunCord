@@ -1,5 +1,5 @@
 //! Notices when the program that draws the page dies.
-use shoof_core::log;
+use funcord_core::log;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::ProcessFailedEventHandler;
 use windows::core::{Interface, PWSTR};

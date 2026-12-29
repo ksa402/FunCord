@@ -9,7 +9,7 @@ use super::super::time::{TimeDelta, Timestamp};
 use super::arrival_group::InterGroupDelayDelta;
 
 const SMOOTHING_COEF: f64 = 0.9;
-// Shoof: tuned for watching, not talking. The viewer keeps 250 ms or more in hand, so short queues
+// FunCord: tuned for watching, not talking. The viewer keeps 250 ms or more in hand, so short queues
 // are welcome if they let the link be used fully. (Was 12.5, 10 ms, and a floor of 6.)
 const OVER_USE_THRESHOLD_DEFAULT_MS: f64 = 25.0;
 const LEAST_THRESHOLD_MS: f64 = 18.0;

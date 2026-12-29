@@ -13,11 +13,11 @@ public class W { public delegate bool E(IntPtr h, IntPtr l);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr c, string k, string t);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 public struct R { public int l,t,r,b; }
-public static IntPtr Top(uint id) { IntPtr f=IntPtr.Zero; EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(p==id&&IsWindowVisible(h)&&FindWindowEx(h,IntPtr.Zero,"ShoofVideo",null)!=IntPtr.Zero){f=h;return false;} return true;},IntPtr.Zero); return f; } }
+public static IntPtr Top(uint id) { IntPtr f=IntPtr.Zero; EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(p==id&&IsWindowVisible(h)&&FindWindowEx(h,IntPtr.Zero,"FunCordVideo",null)!=IntPtr.Zero){f=h;return false;} return true;},IntPtr.Zero); return f; } }
 '@
 [void][W]::SetProcessDPIAware()
-$h = [W]::Top($id); $v = [W]::FindWindowEx($h, [IntPtr]::Zero, "ShoofVideo", $null)
-while (-not [W]::IsWindowVisible($v)) { $n = [W]::FindWindowEx($h, $v, "ShoofVideo", $null); if ($n -eq [IntPtr]::Zero) { break }; $v = $n }
+$h = [W]::Top($id); $v = [W]::FindWindowEx($h, [IntPtr]::Zero, "FunCordVideo", $null)
+while (-not [W]::IsWindowVisible($v)) { $n = [W]::FindWindowEx($h, $v, "FunCordVideo", $null); if ($n -eq [IntPtr]::Zero) { break }; $v = $n }
 "window $h video $v visible $([W]::IsWindowVisible($v))"
 function Save($name) { $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r-$r.l), ($r.b-$r.t); $g=[Drawing.Graphics]::FromImage($b); $d=$g.GetHdc(); [void][W]::PrintWindow($h,$d,2); $g.ReleaseHdc($d); $b.Save("$dir\$name.png"); "$name $($b.Width)x$($b.Height)" }
 Save "watch-idle"

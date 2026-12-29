@@ -1,6 +1,6 @@
 use crate::rtp_::Bitrate;
 
-// Shoof: the viewer's cushion absorbs large frames, so they need not strain the connection.
+// FunCord: the viewer's cushion absorbs large frames, so they need not strain the connection.
 const PACING_FACTOR: f64 = 1.1;
 
 /// Automatic padding target when media is active. This maintains NAT bindings, RTX state,

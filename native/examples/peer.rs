@@ -1,7 +1,7 @@
 //! Headless ends for measurements, talking through the real server.
 //!   peer host <WxH | \\.\DISPLAYn> <code> <token> <seconds> [audio]
 //!   peer view <code> <seconds> <source width>
-use shoof_core::{capture::*, gpu::*, host, secure, viewer};
+use funcord_core::{capture::*, gpu::*, host, secure, viewer};
 use std::sync::{Arc, Mutex, atomic::AtomicU32};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};
@@ -36,11 +36,11 @@ fn main() -> anyhow::Result<()> {
             None => Source::Monitor(a[2].clone()),
         };
         let slot: Arc<Mutex<Option<host::Host>>> = Default::default();
-        let ui: shoof_core::Ui = Arc::new(move |e, v| {
+        let ui: funcord_core::Ui = Arc::new(move |e, v| {
             println!("host ui {e} {v}");
         });
         let o = host::Options {
-            signal_url: std::env::var("SHOOF_USUAL").expect("SHOOF_USUAL=wss://address"), code: a[3].clone(), token: a[4].clone(), name: "مضيف".into(), source,
+            signal_url: std::env::var("FUNCORD_USUAL").expect("FUNCORD_USUAL=wss://address"), code: a[3].clone(), token: a[4].clone(), name: "مضيف".into(), source,
             max_size: (3840, 2160), fps: env("FPS", 60), audio: a.len() > 6, room: std::env::var("ROOM").is_ok(), no_voice: std::env::var("NO_VOICE").is_ok(), force_software: std::env::var("SOFT").is_ok(),
         };
         *slot.lock().unwrap() = Some(host::Host::start(o, ui)?);
@@ -93,8 +93,8 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         });
         let n2 = name.clone();
-        let ui: shoof_core::Ui = Arc::new(move |e, v| println!("{n2} {:.1}s ui {e} {v}", start.elapsed().as_secs_f64()));
-        let o = viewer::Options { signal_url: std::env::var("SHOOF_USUAL").expect("SHOOF_USUAL=wss://address"), code: a[2].clone(), name: name.clone(), device: secure::random_hex(), volume: Arc::new(AtomicU32::new(0)), fast: std::env::var("FAST").is_ok() };
+        let ui: funcord_core::Ui = Arc::new(move |e, v| println!("{n2} {:.1}s ui {e} {v}", start.elapsed().as_secs_f64()));
+        let o = viewer::Options { signal_url: std::env::var("FUNCORD_USUAL").expect("FUNCORD_USUAL=wss://address"), code: a[2].clone(), name: name.clone(), device: secure::random_hex(), volume: Arc::new(AtomicU32::new(0)), fast: std::env::var("FAST").is_ok() };
         let v = viewer::Viewer::start(o, ui, presenter)?;
         let secs: u64 = a[3].parse()?;
         std::thread::sleep(Duration::from_secs(secs / 2));

@@ -2,8 +2,8 @@
 
 ```mermaid
 flowchart LR
-  A[Shoof] <-->|"Screen, voice, camera: encrypted, direct"| B[Shoof]
-  A <-->|"Introductions, sealed with the room's code"| S[Backend]
+  A[FunCord] <-->|"Screen, voice, camera: encrypted, direct"| B[FunCord]
+  A <-->|"Introductions, sealed with the server's code"| S[Backend]
   S <--> B
 ```
 
@@ -23,8 +23,8 @@ flowchart LR
 | | Without an account | With Google sign-in |
 | --- | --- | --- |
 | Pictures, sound, camera | No: DTLS-SRTP from computer to computer, also when relayed | No |
-| The room's code, names inside | No: sealed with a key made from the code | See below |
-| Name, picture, saved rooms | Stored sealed; the key never reaches it | Stored sealed, but the key is stored too so that signing in is enough to bring everything back. **The owner of the backend could open it** |
+| The server's code, names of people and rooms | No: sealed with a key made from the code | See below |
+| Name, picture, saved servers | Stored sealed; the key never reaches it | Stored sealed, but the key is stored too so that signing in is enough to bring everything back. **The owner of the backend could open it** |
 | E-mail address | Never asked for | Never asked for |
 | IP addresses | Seen while connecting, as by any server | The same |
 
@@ -32,11 +32,11 @@ People in one room connect directly, so their computers learn each other's IP ad
 
 ## Releases and updates
 
-- Every release is built from its tag by [GitHub Actions](../.github/workflows/release.yml), not on somebody's computer. To check that a file came from there: `gh attestation verify Shoof-Setup-x.y.z.exe --repo ksa402/Shoof`.
+- Every release is built from its tag by [GitHub Actions](../.github/workflows/release.yml), not on somebody's computer. To check that a file came from there: `gh attestation verify FunCord-Setup-x.y.z.exe --repo ksa402/FunCord`.
 - Installed copies ask `releases/latest` when they open and every three hours. An update is accepted only when signed with the project's own key, so replacing the file on the way is not enough.
 - That request is the only contact with GitHub, and carries nothing about you beyond what any download does.
 - The public installer has no backend address built in.
 
 ## Diagnostics
 
-Nothing is reported to anybody. There is a local log, `%APPDATA%\app.shoof.native\log.txt`, with numbers, the Windows version and the graphics card, and without codes and names. **Settings → More** copies it for a bug report.
+Nothing is reported to anybody. There is a local log, `%APPDATA%\app.funcord\log.txt`, with numbers, the Windows version and the graphics card, and without codes and names. **Settings → More** copies it for a bug report.

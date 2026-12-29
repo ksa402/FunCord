@@ -174,7 +174,7 @@ pub fn passport(device: &str, room: &Room) -> String {
 fn computer() -> String {
     use windows::Win32::System::Registry::*;
     #[cfg(feature = "testing")]
-    if let Ok(copy) = std::env::var("SHOOF_DATA") {
+    if let Ok(copy) = std::env::var("FUNCORD_DATA") {
         return copy; // several copies of the program on one computer play different people
     }
     let (mut text, mut size) = ([0u16; 64], 128u32);
@@ -211,15 +211,15 @@ mod test {
     fn codes() {
         assert!(is_code(&new_code()) && is_key(&new_key()) && !is_key(&new_code()) && !is_code(&new_key()));
         assert_eq!(format_code("b3k6 zsqb cej6 7gio"), "B3K6-ZSQB-CEJ6-7G10");
-        let own = format_code("b3k6 zsqb cej6 7gio@https://Shoof.Example.dev/x");
-        assert_eq!(own, "B3K6-ZSQB-CEJ6-7G10@shoof.example.dev");
-        assert!(is_code(&own) && server(&own) == "wss://shoof.example.dev" && clean_code(&own) == "B3K6ZSQBCEJ67G10");
+        let own = format_code("b3k6 zsqb cej6 7gio@https://FunCord.Example.dev/x");
+        assert_eq!(own, "B3K6-ZSQB-CEJ6-7G10@funcord.example.dev");
+        assert!(is_code(&own) && server(&own) == "wss://funcord.example.dev" && clean_code(&own) == "B3K6ZSQBCEJ67G10");
         assert_eq!(Room::derive(&own).id, Room::derive("B3K6-ZSQB-CEJ6-7G10").id);
         let bare = "B3K6-ZSQB-CEJ6-7G10";
         assert!(server(bare).is_empty() && invite(bare) == bare, "no server is known");
-        set_usual("shoof.example.dev", false);
-        assert!(server(bare) == "wss://shoof.example.dev" && invite(bare) == own && format_code(&own) == own);
-        set_usual("shoof.example.dev", true);
+        set_usual("funcord.example.dev", false);
+        assert!(server(bare) == "wss://funcord.example.dev" && invite(bare) == own && format_code(&own) == own);
+        set_usual("funcord.example.dev", true);
         assert!(format_code(&own) == bare && invite(bare) == own && invite("X@other.dev") == "X@other.dev");
         for bad in ["", "nodot", "a b.c", "x.y:99999", "u@v.w", ".a.b"] {
             assert!(!is_code(&format!("B3K6-ZSQB-CEJ6-7G10@{bad}")), "{bad}");

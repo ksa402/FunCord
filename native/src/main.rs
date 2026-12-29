@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use serde_json::{Value, json};
-use shoof_core::capture::Source;
-use shoof_core::present::{Place, Surface};
-use shoof_core::settings::{self, Friend, Settings};
-use shoof_core::{Ui, host, log, net, party, people, relay, secure, signal, sources, vault, viewer};
+use funcord_core::capture::Source;
+use funcord_core::present::{Place, Surface};
+use funcord_core::settings::{self, Friend, Settings};
+use funcord_core::{Ui, host, log, net, party, people, relay, secure, signal, sources, vault, viewer};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -340,7 +340,7 @@ async fn google_in(handle: AppHandle, app: State<'_, App>, window: tauri::Webvie
     let (server, lang) = { let s = app.settings.lock().unwrap(); (home(&s), s.lang.clone()) };
     let open = |a: &str| {
         #[cfg(feature = "testing")]
-        if let Ok(file) = std::env::var("SHOOF_OPEN") {
+        if let Ok(file) = std::env::var("FUNCORD_OPEN") {
             let _ = std::fs::write(file, a);
             return;
         }
@@ -622,7 +622,7 @@ fn list_sources() -> Vec<Value> {
 fn host_start(app: State<App>, source: String, quality: String, audio: bool, no_voice: bool, room: bool) -> Reply<()> {
     let how = How { quality, audio, no_voice, room };
     #[cfg(feature = "testing")]
-    let source = std::env::var("SHOOF_SOURCE").unwrap_or(source);
+    let source = std::env::var("FUNCORD_SOURCE").unwrap_or(source);
     let _runtime = tauri::async_runtime::handle().inner().enter();
     let picked = if let Some(name) = source.strip_prefix("monitor:") {
         Source::Monitor(name.into())
@@ -770,7 +770,7 @@ fn new_room_code(app: State<App>) -> String {
 
 /// Returns this member's id and the code others use to watch what this computer shares here.
 #[tauri::command(async)]
-fn room_enter(app: State<App>, code: String) -> Reply<Value> {
+fn room_enter(app: State<App>, code: String, at: String) -> Reply<Value> {
     if !secure::is_code(&code) {
         return Err("code".into());
     }
@@ -779,7 +779,7 @@ fn room_enter(app: State<App>, code: String) -> Reply<Value> {
     let (device, card) = { let s = app.settings.lock().unwrap(); (s.device.clone(), card(&s, &code)) };
     let room = secure::Room::party(&code);
     app.watches.lock().unwrap().remove(&code); // looks again from the start, in case it had given up
-    let party = party::Party::enter(&secure::server(&code), &code, secure::passport(&device, &room), card, app.ui.clone());
+    let party = party::Party::enter(&secure::server(&code), &code, &at, secure::passport(&device, &room), card, app.ui.clone());
     let share = secure::share_code(&device, &room).0;
     let reply = json!({ "id": party.id, "share": share, "code": code });
     *app.room.lock().unwrap() = Some(Inside { party, code, tiles: HashMap::new(), bridges: HashMap::new() });
@@ -823,6 +823,28 @@ fn room_remove(app: State<App>, id: String, ban: bool, name: String) {
     if let Some(r) = app.room.lock().unwrap().as_ref() {
         r.party.remove(&id, ban, &name);
     }
+}
+
+/// To another room of the server one is in.
+#[tauri::command]
+fn room_go(app: State<App>, at: String) {
+    if let Some(r) = app.room.lock().unwrap().as_ref() {
+        r.party.go(&at);
+    }
+}
+
+/// For admins, also from outside: rooms are made, named and removed, and people carried between them.
+#[tauri::command]
+fn room_arrange(app: State<App>, code: String, what: Value) {
+    if let Some(w) = app.watches.lock().unwrap().get(&code) {
+        w.arrange(what);
+    }
+}
+
+/// Where the shared screens are heard: a speaker by its Windows name, or empty for the default one.
+#[tauri::command]
+fn set_speaker(name: String) {
+    funcord_core::audio::set_speaker(&name);
 }
 
 #[tauri::command]
@@ -1025,7 +1047,7 @@ fn video_layout(app: State<App>, visible: bool, top: i32, bar: i32) {
 fn fullscreen(window: tauri::WebviewWindow, on: Option<bool>) -> bool {
     let on = on.unwrap_or(!window.is_fullscreen().unwrap_or(false));
     #[cfg(feature = "testing")]
-    if std::env::var("SHOOF_DATA").is_ok() && std::env::var("SHOOF_SHOW").is_err() {
+    if std::env::var("FUNCORD_DATA").is_ok() && std::env::var("FUNCORD_SHOW").is_err() {
         return on; // tests stay out of sight
     }
     let _ = window.set_fullscreen(on);
@@ -1102,14 +1124,19 @@ fn came_back(app: State<App>) -> Value {
     json!({ "died": died, "room": app.back.lock().unwrap().take() })
 }
 
+/// Not in the isolated copies of the tests.
+fn updating() -> bool {
+    !cfg!(feature = "testing") || std::env::var("FUNCORD_DATA").is_err()
+}
+
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.clone();
     let ui: Ui = Arc::new(move |event, value| {
         let _ = handle.emit("ui", json!({ "e": event, "v": value }));
     });
     if let Some(dir) = settings::folder() {
-        shoof_core::log::open(dir.join("log.txt"));
-        log::line(concat!("Shoof ", env!("CARGO_PKG_VERSION")));
+        funcord_core::log::open(dir.join("log.txt"));
+        log::line(concat!("FunCord ", env!("CARGO_PKG_VERSION")));
         std::thread::spawn(log::system);
     }
     app.manage(App {
@@ -1137,28 +1164,31 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         (s.theme, if s.lang.is_empty() && !s.rooms.is_empty() { "ar".into() } else { s.lang })
     };
     #[cfg(feature = "testing")]
-    let lang = std::env::var("SHOOF_LANG").unwrap_or(lang);
+    let lang = std::env::var("FUNCORD_LANG").unwrap_or(lang);
     tauri::async_runtime::spawn(keep_account(app.clone()));
     app.state::<App>().meet_people(app);
     let (back, bar) = colours(&theme);
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
     #[cfg(feature = "testing")]
-    let hidden = std::env::var("SHOOF_DATA").is_ok() && std::env::var("SHOOF_SHOW").is_err();
+    let hidden = std::env::var("FUNCORD_DATA").is_ok() && std::env::var("FUNCORD_SHOW").is_err();
     #[cfg(feature = "testing")]
-    let builder = match std::env::var("SHOOF_DATA") {
+    let builder = match std::env::var("FUNCORD_DATA") {
         // Out of sight, so tests don't disturb whoever is using the computer.
-        Ok(dir) => (if hidden { builder.position(-6000.0, 100.0).focused(false).skip_taskbar(true) } else { builder }).data_directory(dir.into()).additional_browser_args(&std::env::var("SHOOF_BROWSER_ARGS").unwrap_or_default()),
+        Ok(dir) => (if hidden { builder.position(-6000.0, 100.0).focused(false).skip_taskbar(true) } else { builder }).data_directory(dir.into()).additional_browser_args(&std::env::var("FUNCORD_BROWSER_ARGS").unwrap_or_default()),
         _ => builder,
     };
+    if updating() {
+        settings::bring_page();
+    }
     let window = builder
-        .title("Shoof")
+        .title("FunCord")
         .decorations(false)
         .shadow(true)
         .inner_size(1180.0, 760.0)
         .min_inner_size(380.0, 420.0)
         .background_color(back)
         .theme(Some(bar))
-        .initialization_script(format!("window.SHOOF_THEME={};window.SHOOF_LANG={}", json!(theme), json!(lang)))
+        .initialization_script(format!("window.FUNCORD_THEME={};window.FUNCORD_LANG={}", json!(theme), json!(lang)))
         .on_permission_request(|_, kind| match kind {
             // The page is our own; it asks only when the user turns the microphone or camera on.
             PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
@@ -1168,11 +1198,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let surface = Surface::create(window.hwnd()?.0 as isize, 0, ui)?;
     let _ = app.state::<App>().surface.set(surface);
-    #[cfg(feature = "testing")]
-    let updating = std::env::var("SHOOF_DATA").is_err();
-    #[cfg(not(feature = "testing"))]
-    let updating = true;
-    if updating {
+    if updating() {
         tauri::async_runtime::spawn(update::keep(app.clone()));
     }
     let again = window.clone();
@@ -1187,10 +1213,10 @@ fn main() {
         use windows::Win32::UI::WindowsAndMessaging::*;
         windows::Win32::Media::timeBeginPeriod(1);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let single = !cfg!(feature = "testing") || std::env::var("SHOOF_DATA").is_err();
-        let mutex = single.then(|| CreateMutexW(None, true, windows::core::w!("Local\\app.shoof.native")));
+        let single = !cfg!(feature = "testing") || std::env::var("FUNCORD_DATA").is_err();
+        let mutex = single.then(|| CreateMutexW(None, true, windows::core::w!("Local\\app.funcord")));
         if mutex.is_some() && GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(h) = FindWindowW(None, windows::core::w!("Shoof")) {
+            if let Ok(h) = FindWindowW(None, windows::core::w!("FunCord")) {
                 if IsIconic(h).as_bool() {
                     let _ = ShowWindow(h, SW_RESTORE);
                 }
@@ -1228,7 +1254,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, host_start, host_stop, host_status, host_kick, view_start,
-            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, room_rename, watch_rooms,
+            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, room_go, room_arrange, set_speaker, room_rename, watch_rooms,
             room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
             invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now
         ])

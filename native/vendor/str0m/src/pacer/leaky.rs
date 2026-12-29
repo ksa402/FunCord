@@ -383,7 +383,7 @@ impl LeakyBucketPacer {
         let min_rate = queue_size / target_queue_wait;
         if min_rate > self.adjusted_bitrate {
             // Min rate exceeds our pacing rate, increase the rate to force drain the queue.
-            // Shoof: only a little, or a long queue floods a connection that is already full.
+            // FunCord: only a little, or a long queue floods a connection that is already full.
             self.adjusted_bitrate = min_rate.min(self.adjusted_bitrate * 1.1).clamp(Bitrate::ZERO, MAX_BITRATE);
         }
     }

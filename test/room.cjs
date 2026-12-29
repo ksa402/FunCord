@@ -3,7 +3,7 @@ process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs"), blocked = !!process.env.NO_DIRECT;
 const q = (s) => `document.querySelector(${JSON.stringify(s)})`, all = (s) => `document.querySelectorAll(${JSON.stringify(s)})`;
 (async () => {
-  const [a, b, c] = await Promise.all(["a", "b", "c"].map((n, i) => launch(n, i, { SHOOF_SOURCE: "test:2560x1440" })));
+  const [a, b, c] = await Promise.all(["a", "b", "c"].map((n, i) => launch(n, i, { FUNCORD_SOURCE: "test:2560x1440" })));
   const names = ["سعد", "<b>خالد</b>", "فهد"];
   for (const [i, x] of [a, b, c].entries()) {
     await x.until("/^([0-9A-Z]{4}-){3}/.test(document.getElementById('myCode').textContent)");
@@ -44,7 +44,7 @@ const q = (s) => `document.querySelector(${JSON.stringify(s)})`, all = (s) => `d
   const kept = await a.js("Object.entries(localStorage).filter(([k])=>k.startsWith('p:')).map(([,v])=>JSON.parse(v)).find(p=>p.voice===160)"); assert.deepEqual([kept.mute, kept.share, kept.fast], [true, 30, false]); assert.ok(await a.js(`${q("#menu")}.hidden`)); console.log("ok volume, mute and quality per person are kept"); await a.click("sideButton"); await wait(400); assert.equal(await a.js(`${q("#side")}.offsetWidth`), 0); await a.click("sideButton"); console.log("ok rooms bar hides and returns");
   await a.click("meButton"); await a.js("document.querySelector('[data-tab=voice]').click()"); await a.until("document.getElementById('micSelect').length>1"); console.log("devices", await a.js("['micSelect','camSelect','speakerSelect'].map(i=>document.getElementById(i).length).join()")); await a.shot("devices.png");
   await a.js("(()=>{const s=document.getElementById('micSelect');s.selectedIndex=s.length-1;s.onchange()})()"); await a.click("settingsClose"); await a.click("micButton"); await b.until(`${q(".talking b")}?.textContent==='سعد'`, 15000); console.log("ok another microphone works");
-  await c.click("roomLeave"); await a.until(`${all(".person")}.length===2 && ${all(".tile:not(.mine)")}.length===1`, 15000); await c.until(`${all("#roomList li")}.length===1`); console.log("ok leaving is seen, room is remembered");
+  await c.click("roomLeave"); await a.until(`${all(".person")}.length===2 && ${all(".tile:not(.mine)")}.length===1`, 15000); await c.until(`${all("#serverList button")}.length===1`); console.log("ok leaving is seen, room is remembered");
   await c.js(`${q("#lobbyJoin")}.click()`); await a.until(`${all(".person")}.length===3`, 20000); await a.until(`${off} && Object.entries(localStorage).some(([k,v])=>k.startsWith('p:')&&JSON.parse(v).voice===160)`, 20000); console.log("ok coming back, settings for them still apply");
   await b.click("shareButton"); await a.until(`${live}===0`, 15000); console.log("ok stopped share disappears");
 })().then(() => 0, (e) => { console.error("FAIL", e.message); return 1; }).then(end);

@@ -23,6 +23,7 @@ fn readable(room: &Room, list: &Value) -> Vec<Value> {
             v["face"] = "".into();
         }
         v["pid"] = x["pid"].clone();
+        v["at"] = x["at"].clone();
         v
     };
     list.as_array().map(|l| l.iter().map(open).collect()).unwrap_or_default()
@@ -34,6 +35,12 @@ fn room_name(room: &Room, sealed: &Value) -> Value {
     name.and_then(|v| v["name"].as_str().map(|_| crate::short_name(&v["name"]))).unwrap_or_default().into()
 }
 
+/// The rooms of a server, with the names readable. Empty names belong to the first room, which nobody named.
+fn places(room: &Room, list: &Value) -> Value {
+    let one = |x: &Value| json!({ "id": x["id"], "name": room_name(room, &x["d"]) });
+    list.as_array().map(|l| l.iter().map(one).collect::<Vec<_>>()).filter(|l| !l.is_empty()).unwrap_or_else(|| vec![json!({ "id": "main", "name": "" })]).into()
+}
+
 pub struct Party {
     room: Room,
     pub id: String,
@@ -43,11 +50,14 @@ pub struct Party {
 }
 
 impl Party {
-    /// `passport`: see `secure::passport`.
-    pub fn enter(server: &str, code: &str, passport: String, card: Value, ui: Ui) -> Party {
+    /// `at`: which of its rooms, or empty for the first. `passport`: see `secure::passport`.
+    pub fn enter(server: &str, code: &str, at: &str, passport: String, card: Value, ui: Ui) -> Party {
         let room = Room::party(code);
         let id = crate::secure::random_hex()[..32].to_string();
-        let mut signal = Signal::connect(format!("{server}/party/{}/{id}", room.id), passport);
+        let base = format!("{server}/party/{}/{id}", room.id);
+        let place = move |at: &str| if !at.is_empty() && at.len() <= 36 && at.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { format!("{base}?at={at}") } else { base.clone() };
+        let to = Arc::new(Mutex::new(place(at)));
+        let mut signal = Signal::connect_to(to.clone(), passport);
         let tx = signal.tx.clone();
         let card: Card = Arc::new(Mutex::new(card));
         let (r, me, mine) = (room.clone(), id.clone(), card.clone());
@@ -65,7 +75,12 @@ impl Party {
                         if m["t"] == "welcome" {
                             let _ = signal.tx.send(sealed_card(&r, &mine.lock().unwrap()));
                         }
+                        // A connection that breaks comes back to the room one was in.
+                        if let Some(at) = m["at"].as_str().filter(|_| m["t"] == "welcome") {
+                            *to.lock().unwrap() = place(at);
+                        }
                         if m["t"] == "welcome" || m["t"] == "roles" {
+                            m["rooms"] = places(&r, &m["rooms"]);
                             for list in ["admins", "bans", "mutes"] {
                                 m[list] = readable(&r, &m[list]).into();
                             }
@@ -101,6 +116,10 @@ impl Party {
     pub fn name(&self, name: &str) {
         let _ = self.tx.send(json!({ "t": "name", "d": self.room.seal("name", &json!({ "name": name })) }));
     }
+    /// To another room of the same server.
+    pub fn go(&self, at: &str) {
+        let _ = self.tx.send(json!({ "t": "go", "at": at }));
+    }
     pub fn unban(&self, pid: &str) {
         let _ = self.tx.send(json!({ "t": "unban", "pid": pid }));
     }
@@ -116,9 +135,14 @@ impl Drop for Party {
     }
 }
 
+enum Ask {
+    Show(Value),
+    Arrange(Value),
+}
+
 /// Looks at a saved room from outside: who is in it, and who else has the program open.
 pub struct Watch {
-    name: UnboundedSender<Value>,
+    name: UnboundedSender<Ask>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -128,7 +152,12 @@ impl Watch {
         Watch { name, task: tokio::spawn(watch(server, code, passport, card, names, ui)) }
     }
     pub fn rename(&self, card: Value) {
-        let _ = self.name.send(card);
+        let _ = self.name.send(Ask::Show(card));
+    }
+    /// What an admin does with the rooms of a server: "move" somebody, "room-add", "room-name", "room-drop".
+    /// The server decides whether this person may.
+    pub fn arrange(&self, what: Value) {
+        let _ = self.name.send(Ask::Arrange(what));
     }
 }
 
@@ -138,7 +167,7 @@ impl Drop for Watch {
     }
 }
 
-async fn watch(server: String, code: String, passport: String, mut card: Value, mut names: UnboundedReceiver<Value>, ui: Ui) {
+async fn watch(server: String, code: String, passport: String, mut card: Value, mut names: UnboundedReceiver<Ask>, ui: Ui) {
     let room = Room::party(&code);
     loop {
         let id = &crate::secure::random_hex()[..32];
@@ -146,13 +175,22 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
         let mut me = Value::Null;
         loop {
             tokio::select! {
-                Some(new) = names.recv() => {
-                    card = new;
-                    let _ = signal.tx.send(sealed_card(&room, &card));
+                Some(ask) = names.recv() => {
+                    let _ = signal.tx.send(match ask {
+                        Ask::Show(new) => { card = new; sealed_card(&room, &card) }
+                        Ask::Arrange(mut m) => {
+                            if let Some(name) = m["name"].as_str().map(str::to_string) {
+                                m["d"] = room.seal("name", &json!({ "name": name })).into();
+                                m.as_object_mut().unwrap().remove("name");
+                            }
+                            m
+                        }
+                    });
                 }
                 m = signal.rx.recv() => match m {
                     Some(Incoming::Message(m)) if m["t"] == "hello" => {
                         me = m["you"].clone();
+                        ui("presence", json!({ "code": code, "role": m["role"] }));
                         let _ = signal.tx.send(sealed_card(&room, &card));
                     }
                     Some(Incoming::Message(m)) if m["t"] == "inside" => {
@@ -160,7 +198,7 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                         let mut seen: Vec<Value> = people.iter().map(|p| p["pid"].clone()).chain([me.clone()]).collect();
                         let mut online = readable(&room, &m["online"]);
                         online.retain(|p| !seen.contains(&p["pid"]) && { seen.push(p["pid"].clone()); true });
-                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "you": me, "people": people, "online": online }));
+                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "rooms": places(&room, &m["rooms"]), "you": me, "people": people, "online": online }));
                     }
                     Some(Incoming::Message(m)) if m["t"] == "removed" => ui("presence", json!({ "code": code, "banned": true })),
                     Some(Incoming::Message(_)) => {}

@@ -38,7 +38,7 @@ const MIN_SPURIOUS_PADDING_SIZE: usize = 50;
 
 pub const DEFAULT_RTX_CACHE_DURATION: Duration = Duration::from_secs(3);
 
-// Shoof: never throw away resends that were asked for (was 15%): that turned a short outage into a freeze.
+// FunCord: never throw away resends that were asked for (was 15%): that turned a short outage into a freeze.
 pub const DEFAULT_RTX_RATIO_CAP: Option<f32> = None;
 
 /// A recently sampled view of an outgoing stream's send queue.

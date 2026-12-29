@@ -1,6 +1,6 @@
 //! How close the picture is to the original after compression: clarity <WxH | \\.\DISPLAYn> <mbps> [frames per bitrate-second, default 60]
 //! Set QVS=0..100 to compare encoder presets. Prints brightness PSNR in dB: above 40 looks the same as the original.
-use shoof_core::{capture::*, decode::Decoder, encode::*, gpu::*};
+use funcord_core::{capture::*, decode::Decoder, encode::*, gpu::*};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};

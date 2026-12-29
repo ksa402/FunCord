@@ -1,7 +1,7 @@
 // Starts isolated copies of the app and drives their pages.
 const { spawn, execFileSync } = require("child_process"), fs = require("fs"), path = require("path"), assert = require("assert");
-const exe = process.env.EXE || path.join(__dirname, "../native/target/fast/shoof.exe");
-const tmp = require("os").tmpdir().replaceAll("\\", "/") + "/shoof-ui-" + process.pid, port0 = 9400 + (process.pid % 400), procs = [];
+const exe = process.env.EXE || path.join(__dirname, "../native/target/fast/funcord.exe");
+const tmp = require("os").tmpdir().replaceAll("\\", "/") + "/funcord-ui-" + process.pid, port0 = 9400 + (process.pid % 400), procs = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A command that never answers means the app is stuck: say where, and what each process is doing.
 async function limit(what, promise) {
@@ -13,7 +13,7 @@ async function limit(what, promise) {
 }
 async function launch(name, i, extra = {}) {
   fs.mkdirSync(`${tmp}/${name}`, { recursive: true });
-  const p = spawn(extra.EXE || exe, [], { stdio: "inherit", env: { ...process.env, SHOOF_DATA: `${tmp}/${name}`, SHOOF_LANG: "ar", ...extra, SHOOF_BROWSER_ARGS: `${process.env.FLAGS || ""} --disable-features=CalculateNativeWinOcclusion --remote-debugging-port=${port0 + i}` } });
+  const p = spawn(extra.EXE || exe, [], { stdio: "inherit", env: { ...process.env, FUNCORD_DATA: `${tmp}/${name}`, FUNCORD_LANG: "ar", ...extra, FUNCORD_BROWSER_ARGS: `${process.env.FLAGS || ""} --disable-features=CalculateNativeWinOcclusion --remote-debugging-port=${port0 + i}` } });
   p.on("exit", (c) => { if (!procs.done) console.log(name, "EXITED", c); }); procs.push(p);
   for (let n = 0; n < 60; n++) {
     await wait(250);

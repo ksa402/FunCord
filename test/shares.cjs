@@ -3,7 +3,7 @@ process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs"), all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`;
 const snap = async (x, name) => { if (!process.env.SHOTS) return; await wait(700); require("child_process").execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", require("path").join(__dirname, "snap.ps1"), x.pid, process.env.SHOTS.replace(/\//g, "\\")]); require("fs").renameSync(`${process.env.SHOTS}/watch-idle.png`, `${process.env.SHOTS}/${name}.png`); };
 (async () => {
-  const [a, b] = await Promise.all([launch("a", 0, { SHOOF_SOURCE: "test:1920x1080" }), launch("b", 1, { SHOOF_SOURCE: "test:2560x1440" })]);
+  const [a, b] = await Promise.all([launch("a", 0, { FUNCORD_SOURCE: "test:1920x1080" }), launch("b", 1, { FUNCORD_SOURCE: "test:2560x1440" })]);
   await a.hello("سعد"); await a.choose("themeChoice", "black"); await b.hello("فهد");
   await a.js("document.getElementById('newRoom').requestSubmit()"); await a.until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))"); const code = await a.js("(document.body.dataset.code||'')");
   await b.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`); await a.until(`${all(".person")}.length===2 && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`, 30000);

@@ -4,25 +4,25 @@ process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs");
 const all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`, card = `document.getElementById('lobby')`;
 (async () => {
-  const names = ["سعد", "خالد", "فهد"], [a, b, c] = await Promise.all(names.map((n, i) => launch("h" + i, i, { SHOOF_SOURCE: "test:1280x720" })));
+  const names = ["سعد", "خالد", "فهد"], [a, b, c] = await Promise.all(names.map((n, i) => launch("h" + i, i, { FUNCORD_SOURCE: "test:1280x720" })));
   for (const x of [a, b, c]) await x.until("document.body.dataset.view==='hello'"); await a.shot("hello.png");
   for (const [i, x] of [a, b, c].entries()) await x.hello(names[i]); assert.ok(await a.js("!document.getElementById('noRooms').hidden"));
   const join = (x, code) => x.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`);
   await a.js("document.querySelector('#noRooms .makeRoom').click()"); assert.ok(await a.js("document.getElementById('makeBox').open"));
-  await a.js("document.getElementById('newRoomName').value='روم الأصحاب';document.getElementById('newRoom').requestSubmit()"); await a.until("document.body.dataset.view==='room'");
+  await a.js("document.getElementById('newRoomName').value='سيرفر الأصحاب';document.getElementById('newRoom').requestSubmit()"); await a.until("document.body.dataset.view==='room'");
   const code = await a.js("(document.body.dataset.code||'')");
   for (const x of [b, c]) await join(x, code);
   const together = (n) => `${all(".person")}.length===${n} && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`;
   for (const x of [a, b, c]) await x.until(together(3), 40000); console.log("ok three in one room");
-  await a.until(`/صاحب الروم/.test(document.querySelector('.person').title)`); await b.until(`${all(".person")}.find(p=>p.textContent.includes('سعد')).title.includes('صاحب الروم')`); console.log("ok its maker is the owner, and all see that");
+  await a.until(`/صاحب السيرفر/.test(document.querySelector('.person').title)`); await b.until(`${all(".person")}.find(p=>p.textContent.includes('سعد')).title.includes('صاحب السيرفر')`); console.log("ok its maker is the owner, and all see that");
   // From outside
   await c.click("roomLeave"); await c.until(`document.body.dataset.view==='home' && /شخصين داخل/.test(${card}?.innerText) && /سعد/.test(${card}.innerText) && /خالد/.test(${card}.innerText)`); console.log("ok first screen shows who is inside without entering");
   await a.until(`/فهد/.test(document.querySelector('#roomList .online')?.innerText)`); console.log("ok inside, others see who is online but not in");
   await a.click("shareButton"); await a.until("!document.getElementById('goShare').disabled"); await a.js("document.getElementById('withAudio').checked=false"); await a.click("goShare");
-  await c.until(`/مباشر\\s*سعد/.test(${card}.innerText)`); await c.js("document.getElementById('newRoomName').value='روم الدراسة';document.getElementById('newRoom').requestSubmit()"); await c.until("document.body.dataset.view==='room'");
-  await c.until(`${all("#roomList li")}.length===2 && ${all("#roomList li")}.some(l=>l.querySelector('.count')?.textContent==='2')`); console.log("ok from inside one room the others are visible too"); await c.shot("other-room.png");
+  await c.until(`/مباشر\\s*سعد/.test(${card}.innerText)`); await c.js("document.getElementById('newRoomName').value='سيرفر الدراسة';document.getElementById('newRoom').requestSubmit()"); await c.until("document.body.dataset.view==='room'");
+  await c.until(`${all("#serverList button")}.length===2 && ${all("#serverList button")}.some(l=>l.querySelector('.badge')?.textContent==='2')`); console.log("ok from inside one room the others are visible too"); await c.shot("other-room.png");
   await c.click("roomLeave"); await c.until("document.body.dataset.view==='home'"); await wait(500); await c.shot("rooms.png"); await c.choose("themeChoice", "black"); await c.shot("rooms-black.png"); await c.choose("themeChoice", "light"); await c.shot("rooms-light.png");
-  const from = `${all("#roomList li")}.find(l=>l.dataset.code==='${code}')`;
+  const from = `${all("#serverList button")}.find(l=>l.dataset.code==='${code}')`;
   await c.js(`${from}.click();document.getElementById('lobbyJoin').click()`); await c.until(together(3), 30000); console.log("ok one click joins them");
   // Admins
   const menu = async (x, who) => { await x.js(`${all(".person")}.find(p=>p.querySelector('b').textContent==='${who}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:400,clientY:300}))`); return x.js(`${all("#menu .act")}.map(b=>b.textContent)`); };
@@ -33,7 +33,7 @@ const all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`, card 
   await menu(a, "خالد"); await pick(a, "خله أدمن"); await b.until(`/أدمن/.test(document.querySelector('.person').title) && !document.getElementById('manageButton').hidden`);
   assert.ok(!(await menu(b, "سعد")).some((t) => /أخرجه|احظره/.test(t))); console.log("ok second admin appointed; cannot touch the owner");
   await menu(b, "فهد"); await pick(b, "احظره"); assert.ok(await b.js("document.getElementById('sure').open")); await b.shot("sure.png"); await b.click("sureYes");
-  await c.until(`document.body.dataset.view==='home' && /محظور/.test(${from}.innerText) && (${from}.click(),document.getElementById('lobbyJoin').hidden)`); await a.until(`${all(".person")}.length===2`, 3000);
+  await c.until(`document.body.dataset.view==='home' && (${from}.click(),document.getElementById('lobbyJoin').hidden) && /محظور/.test(document.getElementById('roomList').innerText)`); await a.until(`${all(".person")}.length===2`, 3000);
   await c.js("document.getElementById('toast').textContent=''");
   await join(c, code); await c.until("document.body.dataset.view==='home' && document.getElementById('toast').textContent.includes('حظرك')"); console.log("ok banned: out, and the code no longer lets in");
   await a.click("manageButton"); await a.until(`${all("#banList b")}[0]?.textContent==='فهد' && ${all("#adminList b")}[0]?.textContent==='خالد'`); await a.shot("manage.png");

@@ -4,9 +4,9 @@
 
 Everything here runs under **your** account or on **your** computer. Nothing touches the author's.
 
-You need [Node.js](https://nodejs.org) 22 or later and the source: `git clone https://github.com/ksa402/Shoof`, or **Code → Download ZIP** on the project page.
+You need [Node.js](https://nodejs.org) 22 or later and the source: `git clone https://github.com/ksa402/FunCord`, or **Code → Download ZIP** on the project page.
 
-Choose one way, A or B. Only one of you has to do it; friends install Shoof and paste an invitation.
+Choose one way, A or B. Only one of you has to do it; friends install FunCord and paste an invitation.
 
 ## A. On your own Cloudflare account
 
@@ -22,13 +22,13 @@ Always on, with a fixed address. The free plan is enough for a group of friends,
    ```
 
    The second command opens the browser once for you to allow it. The first time, the third may ask you to choose a name for your `workers.dev` address.
-3. It prints an address such as `https://shoof-signal.YOUR-NAME.workers.dev`. Open it with `/health` at the end; it should answer `ok`.
-4. Open Shoof, put the address (without `https://`) in the first screen, and continue.
-5. Make a room and press **Invite**. The invitation holds the code and your address: `XXXX-XXXX-XXXX-XXXX@shoof-signal.YOUR-NAME.workers.dev`. Friends paste it in their first screen.
+3. It prints an address such as `https://funcord.YOUR-NAME.workers.dev`. Open it with `/health` at the end; it should answer `ok`.
+4. Open FunCord, put the address (without `https://`) in the first screen, and continue.
+5. Make a server and press **Invite**. The invitation holds the code and your address: `XXXX-XXXX-XXXX-XXXX@funcord.YOUR-NAME.workers.dev`. Friends paste it in their first screen.
 
-After a new release of Shoof, get the new source and run `npx wrangler deploy` again.
+After a new release of FunCord, get the new source and run `npx wrangler deploy` again.
 
-**The free limits.** Pictures and sound go straight between the computers, so they cost nothing. When two networks allow no direct path, the encrypted packets pass through your backend, with a daily limit that keeps it inside the free plan.
+**The free limits.** On the Workers Free plan Cloudflare does not charge: past the daily allowance requests fail until 00:00 UTC. Pictures and sound go straight between the computers, so they cost nothing. When two networks allow no direct path, the encrypted packets pass through your backend, with a daily limit that keeps it inside the free plan.
 
 ## B. On your own computer
 
@@ -40,10 +40,10 @@ npm install
 npx wrangler dev --tunnel
 ```
 
-`--tunnel` opens a temporary public address, `https://….trycloudflare.com`, that leads to your computer, without opening anything in the router. Put that address in Shoof (without `https://`), make a room and send the invitation.
+`--tunnel` opens a temporary public address, `https://….trycloudflare.com`, that leads to your computer, without opening anything in the router. Put that address in FunCord (without `https://`), make a server and send the invitation.
 
 - **The address changes** every time you start it, and invitations change with it. For a fixed one use way A.
-- The rooms, bans and accounts are kept in `server/.wrangler/state` on your computer.
+- The servers, bans and accounts are kept in `server/.wrangler/state` on your computer.
 - If the address is "not found" straight after starting, wait a minute. Some networks do not know `trycloudflare.com` addresses at all; way A is the answer there.
 - Do not leave it open when you do not use it: anyone with the address can reach this backend while it runs.
 
@@ -69,7 +69,7 @@ Not needed for the ways above. It saves friends the first screen, by building yo
 
 ```powershell
 cd native
-$env:SHOOF_SERVER = "wss://YOUR-ADDRESS"
+$env:FUNCORD_SERVER = "wss://YOUR-ADDRESS"
 npx @tauri-apps/cli@2.13.1 build --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
 ```
 

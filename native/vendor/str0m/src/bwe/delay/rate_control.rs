@@ -244,7 +244,7 @@ impl RateControl {
     fn decrease(&mut self, observed_bitrate: Bitrate, now: Instant) {
         log_rate_control_applied_change!("decrease");
         let mut new_estimate = observed_bitrate * BETA;
-        // Shoof: when far less is being sent than the link was found to carry, what is being sent says
+        // FunCord: when far less is being sent than the link was found to carry, what is being sent says
         // little about the link. Step down instead of falling to it; real congestion soon repeats this.
         if observed_bitrate.as_f64() < self.estimated_bitrate.as_f64() * 0.6 {
             new_estimate = self.estimated_bitrate * 0.75;

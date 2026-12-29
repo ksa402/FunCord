@@ -1,7 +1,7 @@
 //! New versions come from the releases on GitHub. Only files signed with the project's own key are accepted.
 use crate::App;
 use serde_json::{Value, json};
-use shoof_core::{log, settings};
+use funcord_core::{log, settings};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;

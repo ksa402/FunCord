@@ -77,12 +77,12 @@ impl Surface {
                 lpfnWndProc: Some(proc),
                 hInstance: instance.into(),
                 hCursor: LoadCursorW(None, IDC_ARROW)?,
-                lpszClassName: w!("ShoofVideo"),
+                lpszClassName: w!("FunCordVideo"),
                 ..Default::default()
             };
             RegisterClassW(&class);
             let style = WS_CHILD | WS_CLIPSIBLINGS;
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("ShoofVideo"), None, style, 0, 0, 16, 16, Some(HWND(parent as _)), None, Some(instance.into()), None)?;
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("FunCordVideo"), None, style, 0, 0, 16, 16, Some(HWND(parent as _)), None, Some(instance.into()), None)?;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, key);
             Ok(Surface(hwnd.0 as isize))
         }

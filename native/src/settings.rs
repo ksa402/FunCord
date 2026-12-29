@@ -103,10 +103,10 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
 
 fn file() -> PathBuf {
     #[cfg(feature = "testing")]
-    if let Ok(dir) = std::env::var("SHOOF_DATA") {
+    if let Ok(dir) = std::env::var("FUNCORD_DATA") {
         return Path::new(&dir).join("settings.bin");
     }
-    Path::new(&std::env::var("APPDATA").unwrap_or_default()).join("app.shoof.native").join("settings.bin")
+    Path::new(&std::env::var("APPDATA").unwrap_or_default()).join("app.funcord").join("settings.bin")
 }
 
 pub fn folder() -> Option<PathBuf> {
@@ -119,21 +119,37 @@ pub fn load() -> Settings {
     let current = std::fs::read(file()).ok().and_then(|b| dpapi(&b, false)).and_then(|b| serde_json::from_slice(&b).ok());
     let settings = current.or_else(|| {
         #[cfg(feature = "testing")]
-        if std::env::var("SHOOF_DATA").is_ok() {
+        if std::env::var("FUNCORD_DATA").is_ok() {
             return None;
         }
-        version_1(&Path::new(&std::env::var("APPDATA").ok()?).join("Shoof"))
+        // Up to 3.2 the program was called Shoof and kept its things under that name.
+        let home = std::env::var("APPDATA").ok()?;
+        let before = std::fs::read(Path::new(&home).join("app.shoof.native").join("settings.bin")).ok().and_then(|b| dpapi(&b, false)).and_then(|b| serde_json::from_slice(&b).ok());
+        before.or_else(|| version_1(&Path::new(&home).join("Shoof")))
     });
     let mut settings = settings.unwrap_or_default();
     let built_in = crate::BUILT_IN.map(String::from);
     #[cfg(feature = "testing")]
-    let built_in = std::env::var("SHOOF_USUAL").ok().or(built_in);
+    let built_in = std::env::var("FUNCORD_USUAL").ok().or(built_in);
     if let Some(host) = built_in.and_then(|s| secure::host_of(&s)) {
         settings.usual = host;
     }
     know_server(&settings);
     save(&settings);
     settings
+}
+
+/// What the page itself remembers (devices, volumes, how it looks), from the time of the old name.
+pub fn bring_page() {
+    let Ok(home) = std::env::var("LOCALAPPDATA") else { return };
+    let part = Path::new("EBWebView").join("Default").join("Local Storage").join("leveldb");
+    let (from, to) = (Path::new(&home).join("app.shoof.native").join(&part), Path::new(&home).join("app.funcord").join(&part));
+    if to.exists() || std::fs::create_dir_all(&to).is_err() {
+        return;
+    }
+    for f in std::fs::read_dir(from).into_iter().flatten().flatten().filter(|f| f.file_name() != "LOCK") {
+        let _ = std::fs::copy(f.path(), to.join(f.file_name()));
+    }
 }
 
 /// Codes that name no server mean the one the program came with, or else the one this person chose.

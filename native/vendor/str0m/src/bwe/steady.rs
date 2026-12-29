@@ -1,4 +1,4 @@
-//! Shoof addition: what the connection has recently been proven to carry.
+//! FunCord addition: what the connection has recently been proven to carry.
 //!
 //! The stock estimator reacts to every change in delay within milliseconds, as a video call needs.
 //! Wi-Fi jitter then looks like congestion and costs a third of the bitrate for many seconds. The

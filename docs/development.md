@@ -19,7 +19,7 @@ Run `npm install` in `server` once before the tests.
 | `node test/room.cjs`, `N=6 ONE=1 node test/many.cjs` | Rooms full of people; `NO_DIRECT=1` forces the relayed path | The same |
 | `bash test/tunnel.sh` | The backend at home through a tunnel | Internet |
 
-The tests with real copies need a backend: `SHOOF_USUAL=wss://YOUR-ADDRESS`. They keep their settings in a temporary folder and leave an installed Shoof alone. `testing` adds a pretended screen, simulated networks and separate profiles, and is never in a release.
+The tests with real copies need a backend: `FUNCORD_USUAL=wss://YOUR-ADDRESS`. They keep their settings in a temporary folder and leave an installed FunCord alone. `testing` adds a pretended screen, simulated networks and separate profiles, and is never in a release.
 
 ## A new release
 

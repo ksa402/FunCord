@@ -269,7 +269,7 @@ fn grow_buffers(socket: &std::net::UdpSocket) {
     }
 }
 
-/// SHOOF_NET="rtt_ms,loss,mbps[,wifi[,queue_ms]]" (wifi=1: jitter and short stalls, as on a busy Wi-Fi; wifi=2: everything is lost for 0.8 s every 5 s) makes this process's traffic, both ways, behave like a real internet path.
+/// FUNCORD_NET="rtt_ms,loss,mbps[,wifi[,queue_ms]]" (wifi=1: jitter and short stalls, as on a busy Wi-Fi; wifi=2: everything is lost for 0.8 s every 5 s) makes this process's traffic, both ways, behave like a real internet path.
 #[cfg(feature = "testing")]
 struct Link {
     rtt: f64,
@@ -284,7 +284,7 @@ struct Link {
 #[cfg(feature = "testing")]
 impl Link {
     fn from_env() -> Option<std::sync::Mutex<Link>> {
-        let v: Vec<f64> = std::env::var("SHOOF_NET").ok()?.split(',').filter_map(|x| x.parse().ok()).collect();
+        let v: Vec<f64> = std::env::var("FUNCORD_NET").ok()?.split(',').filter_map(|x| x.parse().ok()).collect();
         Some(std::sync::Mutex::new(Link { rtt: *v.first()?, loss: *v.get(1)?, mbps: *v.get(2)?, wifi: v.get(3) == Some(&1.0), cuts: v.get(3) == Some(&2.0), queue: *v.get(4).unwrap_or(&150.0), free: Instant::now(), stall: Instant::now() + Duration::from_secs(3) }))
     }
     fn pass(&mut self, bytes: usize) -> Option<Duration> {

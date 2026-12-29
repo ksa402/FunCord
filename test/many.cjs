@@ -2,7 +2,7 @@
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
 const { launch, wait, end } = require("./apps.cjs"), N = +(process.env.N || 6), SIZE = process.env.SIZE || "1280x720";
 (async () => {
-  const xs = await Promise.all(Array.from({ length: N }, (_, i) => launch("m" + i, i, { SHOOF_SOURCE: "test:" + SIZE })));
+  const xs = await Promise.all(Array.from({ length: N }, (_, i) => launch("m" + i, i, { FUNCORD_SOURCE: "test:" + SIZE })));
   for (const [i, x] of xs.entries()) { await x.until("/^([0-9A-Z]{4}-){3}/.test(document.getElementById('myCode').textContent)"); await x.hello(`شخص ${i + 1}`); }
   await xs[0].js("document.getElementById('newRoom').requestSubmit()"); await xs[0].until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))");
   const code = await xs[0].js("(document.body.dataset.code||'')"), t = Date.now();

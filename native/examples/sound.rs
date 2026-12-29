@@ -1,5 +1,5 @@
 //! sound tone <hz> <seconds> : a nearly inaudible tone.   sound hear <seconds> : what a share would carry, per tone.
-use shoof_core::{apps::Apps, audio};
+use funcord_core::{apps::Apps, audio};
 use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;

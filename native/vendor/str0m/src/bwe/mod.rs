@@ -106,7 +106,7 @@ impl Bwe {
         self.bwe.update(records.into_iter(), now);
     }
 
-    /// Shoof: true when the estimate changed because nothing is heard from the other side.
+    /// FunCord: true when the estimate changed because nothing is heard from the other side.
     pub fn tick(&mut self, now: Instant) -> bool {
         self.steady.tick(now)
     }
@@ -120,7 +120,7 @@ impl Bwe {
     }
 
     pub fn last_estimate(&self) -> Option<Bitrate> {
-        // Shoof: the stock estimate mistakes Wi-Fi jitter for congestion; see `steady`.
+        // FunCord: the stock estimate mistakes Wi-Fi jitter for congestion; see `steady`.
         let stock = self.bwe.last_estimate()?;
         Some(Bitrate::from(self.steady.combine(stock.as_f64()) as u64))
     }

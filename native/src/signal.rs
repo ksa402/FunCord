@@ -2,6 +2,7 @@
 use futures_util::{SinkExt, StreamExt, stream::FuturesUnordered};
 use serde_json::Value;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -27,12 +28,17 @@ enum End {
 impl Signal {
     /// Ends when `tx` and all its clones are dropped, after sending what was queued.
     pub fn connect(url: String, protocols: String) -> Signal {
+        Signal::connect_to(Arc::new(Mutex::new(url)), protocols)
+    }
+    /// The address may change meanwhile; the next connection uses the new one.
+    pub fn connect_to(url: Arc<Mutex<String>>, protocols: String) -> Signal {
         let (tx, mut outgoing) = unbounded_channel::<Value>();
         let (incoming, rx) = unbounded_channel();
         tokio::spawn(async move {
             let mut delay = 300;
             loop {
-                let end = session(&url, &protocols, &mut outgoing, &incoming).await;
+                let to = url.lock().unwrap().clone();
+                let end = session(&to, &protocols, &mut outgoing, &incoming).await;
                 crate::log::line(&format!("server connection: {}", match &end { End::Fatal(c) => format!("refused {c}"), End::Lost { .. } => "lost".into(), End::Dropped => "closed".into() }));
                 match end {
                     End::Dropped => return,

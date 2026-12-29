@@ -1,5 +1,5 @@
 //! Captures the sound of each program separately and mixes it, leaving out the ones that must not be shared:
-//! voice programs (friends would hear themselves) and Shoof itself.
+//! voice programs (friends would hear themselves) and FunCord itself.
 use anyhow::{Context, Result, bail};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{SyncSender, sync_channel};
@@ -288,7 +288,7 @@ mod test {
     fn leaves_out_voice_and_us() {
         let all = table(&[
             (1, 0, "explorer"), (10, 1, "discord"), (11, 10, "discord"), (12, 10, "game-from-discord"),
-            (20, 1, "shoof2"), (21, 20, "msedgewebview2"), (30, 1, "chrome"), (31, 30, "chrome"), (40, 1, "steam"), (41, 40, "game"),
+            (20, 1, "funcord"), (21, 20, "msedgewebview2"), (30, 1, "chrome"), (31, 30, "chrome"), (40, 1, "steam"), (41, 40, "game"),
         ]);
         let pick = |s: &[u32], us, voice| { let mut v: Vec<u32> = choose(s, &all, us, voice, |_| None).into_iter().collect(); v.sort(); v };
         assert_eq!(pick(&[0, 11, 12, 21, 31, 41], Some(20), true), [12, 31, 41]);

@@ -2,7 +2,7 @@
 import { t as T, called } from "./i18n.js";
 import { icon } from "./icons.js";
 import { avatar } from "./faces.js";
-export function mates({ invoke, $, all, toast, sure, stored, settings, renderHome, enterHello, inRoom, menu, started }) {
+export function mates({ invoke, $, all, toast, sure, stored, settings, renderHome, enterHello, inRoom, menu, started, tabbed }) {
   let now = { handle: "", list: [], connected: false }, google = null, tab = "rooms", trying = false, drawn = "";
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const send = async (what, value) => { try { return await invoke("people_ask", { what, value }); } catch { return { ok: false, why: "silent" }; } };
@@ -14,8 +14,8 @@ export function mates({ invoke, $, all, toast, sure, stored, settings, renderHom
   function paint() {
     const s = settings(); if (!s) return;
     $("signedPane").hidden = !s.signed; $("unsignedPane").hidden = s.signed || google === false; $("keyPane").hidden = s.signed || google !== false;
-    for (const b of all("#sideTabs button")) b.setAttribute("aria-pressed", String(b.dataset.side === tab));
-    $("roomList").hidden = document.querySelector("#side .addRoom").hidden = tab !== "rooms"; $("mates").hidden = tab !== "mates"; $("addMate").hidden = tab !== "mates" || !s.signed;
+    document.querySelector("[data-side=mates]").setAttribute("aria-pressed", String(tab === "mates")); document.body.dataset.list = tab;
+    $("roomList").hidden = tab !== "rooms"; $("mates").hidden = tab !== "mates"; $("addMate").hidden = tab !== "mates" || !s.signed;
     const list = s.signed ? [...now.list].sort((a, b) => SORT[a.state] - SORT[b.state] || b.online - a.online || a.name.localeCompare(b.name)) : [], asks = list.filter((p) => p.state === "asks").length;
     $("asksCount").hidden = !asks; $("asksCount").textContent = asks;
     const note = !s.signed ? "matesOff" : !now.connected && !list.length ? "matesLost" : list.length ? "" : "noMates";
@@ -37,7 +37,8 @@ export function mates({ invoke, $, all, toast, sure, stored, settings, renderHom
     }));
   }
   function hear(v) { now = v; paint(); }
-  for (const b of all("#sideTabs button")) b.onclick = () => { tab = b.dataset.side; paint(); };
+  function turn(to) { if (tab !== to) { tab = to; paint(); } tabbed(); }
+  document.querySelector("[data-side=mates]").onclick = () => turn("mates");
 
   // ---- Adding someone ----
   async function ask(handle) {
@@ -85,5 +86,5 @@ export function mates({ invoke, $, all, toast, sure, stored, settings, renderHom
     try { await invoke("google_out"); } catch { return toast(T("signOutSilent")); }
     now = { handle: "", list: [], connected: false }; $("settings").close(); $("helloName").value = $("helloHandle").value = ""; tab = "rooms"; await renderHome(); started(); enterHello();
   }); };
-  return { hear, paint, ask, setHandle, look, google: () => google };
+  return { turn,  hear, paint, ask, setHandle, look, google: () => google };
 }

@@ -1,5 +1,5 @@
 //! Opens and closes the encoder mid-stream many times: stress <rounds>
-use shoof_core::{capture::*, encode::*, gpu::*};
+use funcord_core::{capture::*, encode::*, gpu::*};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};
 use windows::Win32::System::{Diagnostics::Debug::*, LibraryLoader::*};
