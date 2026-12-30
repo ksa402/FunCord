@@ -4,6 +4,7 @@
 import { t as T, called, lang } from "./i18n.js";
 import { icon } from "./icons.js";
 import { avatar, dress, remember, small } from "./faces.js";
+import { chats } from "./chat.js";
 export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure }) {
   const STUN = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   const SHARE = { connecting: "sConnecting", waiting: "sWaiting", asking: "sAsking", reconnecting: "sReconnecting", blocked: "sBlocked" };
@@ -67,6 +68,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Less delay, unless the settings say quality for all. For one person it is changed only until one leaves the server.
   const quick = (m) => me?.modes.get(m.who || m.id) ?? stored("watchMode") !== "sharp";
   function setMode(m, fast) { me.modes.set(m.who || m.id, fast); setPref(m, {}); }
+  // Cameras lie beside the screens, unless the settings, or the options of one of them, say below.
+  const above = (m) => m.large ?? stored("camPlace") !== "below";
   // Closing a screen lasts for this stay only: every visit starts with all of them. Nothing closed is downloaded.
   const closed = new Set();
   const place = (m) => m.who + m.dev; // the same after a new connection
@@ -75,10 +78,20 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Saved rooms: who is inside each, seen without entering ----
   const outside = new Map(); // by code: { people, online, banned }
   let chosen = null, drawn = "", fresh = ""; // fresh: just joined, and not heard from yet
-  function presence({ code, ...v }) { const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); if (typeof v.icon === "string") stored("icon:" + code, v.icon); if (v.banned && fresh === code) toast(T("wasBanned")); if (fresh === code && v.role === undefined) fresh = ""; named(code, v.name); renderRooms(); }
+  const clocks = new Map(); // by code: how far the server's clock is from this one's
+  function presence({ code, now, last, ...v }) { if (now) clocks.set(code, now - Date.now()); chat.presence({ code, last, you: v.you, role: v.role }); if (v.chats) stored("chats:" + code, JSON.stringify(v.chats)); const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); if (typeof v.icon === "string") stored("icon:" + code, v.icon); if (v.banned && fresh === code) toast(T("wasBanned")); if (fresh === code && v.role === undefined) fresh = ""; named(code, v.name); renderRooms(); }
   // A server holds one or more rooms. The first has no name of its own until an admin gives it one.
   const placesOf = (code) => { const live = (code === me?.code && me.rooms) || outside.get(code)?.rooms; if (live) return live; try { const l = JSON.parse(stored("rooms:" + code)); if (l.length) return l; } catch {} return [{ id: "main", name: "" }]; };
   const placeName = (r) => r?.name || T("mainRoom");
+  // Places for text alone. A server from before 3.6 has none.
+  const chatsOf = (code) => { const live = outside.get(code)?.chats; if (live) return live; try { return JSON.parse(stored("chats:" + code)) || []; } catch { return []; } }, chatName = (r) => r?.name || T("mainChat");
+  const chat = chats({ invoke, $, toast, menu: (...a) => actions(...a), sure, mayManage: (code) => mayArrange(code), changed: () => { renderRooms(); if (me) layout(); },
+    titleOf: (code, at) => { const c = chatsOf(code).find((r) => r.id === at); return c ? { name: chatName(c) } : { name: placeName(placesOf(code).find((r) => r.id === at)), room: true }; } });
+  const talk = (code, at) => (chat.is(code, at) ? chat.hide() : chat.show(code, at)), overlay = matchMedia("(max-width:1080px)"); // where there is no room beside the pictures, the chat lies over them
+  $("chatToggle").onclick = () => me && talk(me.code, me.at || placesOf(me.code)[0].id); overlay.onchange = () => { if (me) layout(); };
+  // How long somebody has been in a room, by the server's clock.
+  const lasted = (code, since) => { const s = Math.max(0, Math.floor((Date.now() + (clocks.get(code) || 0) - since) / 1000)), two = (n) => String(n).padStart(2, "0"), h = Math.floor(s / 3600); return `${h ? h + ":" + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)}:${two(s % 60)}`; };
+  setInterval(() => { if (!document.hidden) for (const e of document.querySelectorAll(".timer")) e.textContent = lasted(e.dataset.code, +e.dataset.since); }, 1000);
   const here = (code, at) => code === me?.code && at === (me.at || placesOf(code)[0].id);
   // Who is in one room. One's own room is known first hand, the others from outside.
   function peopleAt(code, at) {
@@ -108,28 +121,34 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function renderRooms() {
     if (held) { held.later = true; return; }
     const list = settings().rooms, mates = document.body.dataset.list === "mates"; if (!list.some((r) => r.code === chosen)) chosen = list[0]?.code || null;
-    const now = JSON.stringify([lang, list, chosen, mates, [...outside], me?.code, me?.at, me?.rooms, me?.roles, me && [me, ...members.values()].map((m) => [m.id, m.name, m.face, m.sharing, m.mic, m.deaf, m.kind, silenced(m)]), document.body.dataset.view]);
+    const now = JSON.stringify([lang, list, chosen, mates, [...outside], chat.at(), list.map((r) => chat.any(r.code)), me?.code, me?.at, me?.rooms, me?.roles, me && [me, ...members.values()].map((m) => [m.id, m.name, m.face, m.sharing, m.mic, m.deaf, m.kind, silenced(m)]), document.body.dataset.view]);
     if (now === drawn) return; drawn = now;
     const inRoom = document.body.dataset.view === "room", focus = document.activeElement?.closest?.("#roomList li,#serverList button")?.dataset;
     const key = focus && (focus.at ? `#roomList [data-at="${focus.at}"]` : `#serverList [data-code="${focus.code}"]`);
     // The servers
     $("serverList").replaceChildren(...list.map((s) => {
-      const n = headsOf(insideOf(s.code)), b = make("button", { title: s.name + (n ? " · " + T("inside", n) : ""), onclick: () => { chosen = s.code; onServer(); if (!me) show("home"); renderRooms(); } }, avatar(s.name, iconOf(s.code), s.code));
-      b.dataset.code = s.code; b.setAttribute("aria-label", s.name); b.setAttribute("aria-pressed", String(!mates && s.code === chosen)); b.classList.toggle("here", s.code === me?.code); if (n) b.append(make("span", { className: "badge", textContent: n }));
+      const n = headsOf(insideOf(s.code)), b = make("button", { title: s.name + (n ? " · " + T("inside", n) : ""), onclick: () => { chosen = s.code; if (!me && chat.at() && chat.at().code !== s.code) chat.hide(); onServer(); if (!me) show("home"); renderRooms(); } }, avatar(s.name, iconOf(s.code), s.code));
+      b.dataset.code = s.code; b.setAttribute("aria-label", s.name); b.setAttribute("aria-pressed", String(!mates && s.code === chosen)); b.classList.toggle("here", s.code === me?.code); if (n) b.append(make("span", { className: "badge", textContent: n })); if (chat.any(s.code).length) b.append(make("span", { className: "news", title: T("chatNews") }));
       b.oncontextmenu = (e) => { e.preventDefault(); openMenu({ saved: s }, false, e.clientX, e.clientY); };
       return b;
     }));
     // The rooms of the one that is looked at
     const many = (p, l) => p.kind && p.pid && l.filter((x) => x.pid === p.pid).length > 1; const s = list.find((r) => r.code === chosen), o = s && (outside.get(s.code) || {}), mine = s && mayArrange(s.code), places = s ? placesOf(s.code) : [];
     $("paneName").textContent = mates ? T("friends") : s?.name || T("servers"); $("paneHead").querySelector(".dots")?.remove(); if (s && !mates) $("paneHead").append(dots((x, y) => openMenu({ saved: s }, false, x, y)));
-    $("addPlace").hidden = mates || !mine || o.banned; $("addPlace").onclick = () => askName(T("addPlace"), "", (name) => arrange(s.code, { t: "room-add", name }));
-    const everyone = s ? insideOf(s.code) : [];
-    $("roomList").replaceChildren(...(o?.banned ? [make("li", { className: "note", textContent: T("bannedHere") })] : places.map((r, i) => {
-      const people = peopleAt(s.code, r.id), heads = headsOf(people), now = here(s.code, r.id), li = make("li", { className: now ? "here" : "", tabIndex: 0 }); li.dataset.at = r.id; li.dataset.code = s.code;
-      li.onclick = () => { if (!now && !li.closest(".dropped")) enterPlace(s, r.id); }; li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) li.onclick(); };
-      const open = (x, y) => actions(placeName(r), [...(now ? [] : [["door", T("goPlace"), () => enterPlace(s, r.id)]]), ...(mine ? [["pen", T("placeRename"), () => askName(T("placeRename"), placeName(r), (name) => arrange(s.code, { t: "room-name", at: r.id, name }))], ...(i ? [["up", T("placeUp"), () => order(s.code, r.id, i - 1)]] : []), ...(i < places.length - 1 ? [["down", T("placeDown"), () => order(s.code, r.id, i + 1)]] : [])] : []), ...(mine && places.length > 1 ? [["bin", T("placeDrop"), () => { const go = () => arrange(s.code, { t: "room-drop", at: r.id }); if (peopleAt(s.code, r.id).length) sure(T("placeDropTitle", placeName(r)), T("placeDropText"), T("drop"), go, true); else go(); }, true]] : [])], x, y), any = !now || mine;
+    const everyone = s ? insideOf(s.code) : [], texts = s && !o.banned ? chatsOf(s.code) : [], speaks = !!o?.chats;
+    const head = (text, id, add) => { const b = make("button", { className: "bare", id, title: T(id), onclick: add }, icon("plus")); b.setAttribute("aria-label", T(id)); return make("li", { className: "head" }, make("small", { textContent: T(text) }), ...(mine ? [b] : [])); };
+    const bubble = (r) => { const b = make("button", { className: "talk" + (chat.unread(s.code, r.id) ? " unread" : ""), title: T("chatOf", placeName(r)), onclick: () => talk(s.code, r.id) }, icon("chat")); b.setAttribute("aria-label", b.title); b.setAttribute("aria-pressed", String(chat.is(s.code, r.id))); return b; };
+    $("roomList").replaceChildren(...(speaks && (texts.length || mine) ? [head("chats", "addChat", () => addPlace(s.code, true))] : []), ...texts.map((r, i) => {
+      const li = make("li", { className: "text" + (chat.is(s.code, r.id) ? " chosen" : "") + (chat.unread(s.code, r.id) ? " unread" : ""), tabIndex: 0, onclick: (e) => { if (!e.target.closest(".dots")) chat.show(s.code, r.id); }, onkeydown: (e) => { if (e.key === "Enter" && e.target === li) chat.show(s.code, r.id); } }); li.dataset.chat = r.id; li.dataset.code = s.code;
+      const open = (x, y) => actions(chatName(r), [["pen", T("placeRename"), () => askName(T("placeRename"), chatName(r), (name) => arrange(s.code, { t: "room-name", at: r.id, name }))], ...(i ? [["up", T("placeUp"), () => order(s.code, r.id, i - 1, texts)]] : []), ...(i < texts.length - 1 ? [["down", T("placeDown"), () => order(s.code, r.id, i + 1, texts)]] : []), ["bin", T("chatDrop"), () => sure(T("placeDropTitle", chatName(r)), T("chatDropText"), T("drop"), () => { arrange(s.code, { t: "room-drop", at: r.id }); if (chat.is(s.code, r.id)) chat.hide(); }, true), true]], x, y);
+      li.oncontextmenu = (e) => { e.preventDefault(); if (mine) open(e.clientX, e.clientY); };
+      li.append(make("div", { className: "top" }, icon("hash"), make("b", { textContent: chatName(r) }), ...(mine ? [dots(open)] : []))); return li;
+    }), ...(s && !o.banned ? [head("rooms", "addPlace", () => addPlace(s.code))] : []), ...(o?.banned ? [make("li", { className: "note", textContent: T("bannedHere") })] : places.map((r, i) => {
+      const people = peopleAt(s.code, r.id), heads = headsOf(people), now = here(s.code, r.id), since = people.length && o.rooms?.find((x) => x.id === r.id)?.since, li = make("li", { className: now ? "here" : "", tabIndex: 0 }); li.dataset.at = r.id; li.dataset.code = s.code;
+      li.onclick = (e) => { if (e?.target.closest(".talk")) return; if (now) { if (chat.at() && overlay.matches) chat.hide(); } else if (!li.closest(".dropped")) { if (chat.at()) chat.hide(); enterPlace(s, r.id); } }; li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) li.onclick(); };
+      const open = (x, y) => actions(placeName(r), [...(speaks ? [["chat", T("chatOf", placeName(r)), () => chat.show(s.code, r.id)]] : []), ...(now ? [] : [["door", T("goPlace"), () => enterPlace(s, r.id)]]), ...(mine ? [["pen", T("placeRename"), () => askName(T("placeRename"), placeName(r), (name) => arrange(s.code, { t: "room-name", at: r.id, name }))], ...(i ? [["up", T("placeUp"), () => order(s.code, r.id, i - 1)]] : []), ...(i < places.length - 1 ? [["down", T("placeDown"), () => order(s.code, r.id, i + 1)]] : [])] : []), ...(mine && places.length > 1 ? [["bin", T("placeDrop"), () => { const go = () => arrange(s.code, { t: "room-drop", at: r.id }); if (peopleAt(s.code, r.id).length || chat.written(s.code, r.id)) sure(T("placeDropTitle", placeName(r)), T("placeDropText"), T("drop"), go, true); else go(); }, true]] : [])], x, y), any = !now || mine || speaks;
       li.oncontextmenu = (e) => { e.preventDefault(); if (any) open(e.clientX, e.clientY); };
-      li.append(make("div", { className: "top", title: mine && places.length > 1 ? T("dragPlace") : "", onpointerdown: (e) => mine && places.length > 1 && e.pointerType !== "touch" && !e.target.closest("button") && sort(e, li, s.code, r.id) }, icon("sound"), make("b", { textContent: placeName(r) }), ...(people.length ? [make("span", { className: "count", title: T("inside", heads) }, icon("user"), String(heads))] : []), ...(any ? [dots(open)] : [])));
+      li.append(make("div", { className: "top", title: mine && places.length > 1 ? T("dragPlace") : "", onpointerdown: (e) => mine && places.length > 1 && e.pointerType !== "touch" && !e.target.closest("button") && sort(e, li, s.code, r.id) }, icon("sound"), make("b", { textContent: placeName(r) }), ...(since ? [timer_(s.code, since, heads)] : people.length ? [make("span", { className: "count", title: T("inside", heads) }, icon("user"), String(heads))] : []), ...(speaks ? [bubble(r)] : []), ...(any ? [dots(open)] : [])));
       for (const p of people) {
         const self = p === me, row = make("div", { className: "inside", title: self ? T("dragMe") : mine ? T("dragThem") : "" }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }), ...(many(p, everyone) ? [where(p.kind)] : []), ...(now && silenced(p) ? [icon("micOff")] : now && p.name !== "…" && !p.mic ? [icon("micOff")] : []), ...(now && p.deaf ? [icon("earsOff")] : []), ...(p.sharing ? [make("span", { className: "tag", textContent: T("live") })] : []));
         if (now) row.dataset.id = p.id; if ((self || mine) && places.length > 1 && p.pid) { row.classList.add("free"); row.onpointerdown = (e) => lift(e, row, s.code, r.id, p, self); }
@@ -139,6 +158,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       return li;
     })), ...(o?.online?.length && !o.banned ? [make("li", { className: "apart" }, make("small", { textContent: T("online") }), ...o.online.map((p) => make("div", { className: "inside online", oncontextmenu: (e) => { const may = appoint(s.code, p); if (!may.length) return; e.preventDefault(); e.stopPropagation(); actions(called(p.name), may, e.clientX, e.clientY); } }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }))))] : []));
     if (key) document.querySelector(key)?.focus({ preventScroll: true });
+    chat.titled(); $("chatToggle").hidden = !me || !outside.get(me.code)?.chats; if (me) { const at = me.at || placesOf(me.code)[0].id; $("chatToggle").classList.toggle("unread", chat.unread(me.code, at)); $("chatToggle").setAttribute("aria-pressed", String(chat.is(me.code, at))); }
+    const now2 = chat.at(); if (now2 && outside.get(now2.code)?.chats && ![...chatsOf(now2.code), ...placesOf(now2.code)].some((r) => r.id === now2.at)) chat.hide(); // it was removed
     if (me) { titled(); if ($("manage").open) renderManage(); }
     // The middle, before entering
     const r2 = s, people = r2 ? insideOf(r2.code).filter((p, i, l) => !p.pid || l.findIndex((x) => x.pid === p.pid) === i) : [];
@@ -148,12 +169,15 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     $("lobbyPeople").replaceChildren(...people.map((p) => make("div", { className: "guest" }, avatar(p.name, p.face, r2.code), ...(p.sharing ? [make("span", { className: "tag", textContent: T("live") })] : []), make("span", { textContent: called(p.name) }))));
     $("lobbyOnline").replaceChildren(...(o.online?.length ? [make("span", { textContent: T("online") + ":" }), ...o.online.map((p) => make("span", {}, avatar(p.name, p.face, r2.code), called(p.name)))] : []));
     $("lobbyJoin").textContent = places.length > 1 ? T("enterPlace", placeName(best)) : T(people.length ? "joinThem" : "join"); $("lobbyJoin").hidden = $("lobbyCopy").hidden = !!o.banned;
+    $("lobbyChat").hidden = !speaks || !texts.length; $("lobbyChat").classList.toggle("unread", !!texts.length && chat.unread(r2.code, texts[0].id)); $("lobbyChat").onclick = () => chat.show(r2.code, texts[0].id);
     $("lobbyJoin").onclick = () => go(r2.code, r2.name, best.id); $("lobbyCopy").onclick = () => copyRoom(r2.code);
   }
   const copyRoom = async (code) => { await invoke("clipboard", { text: await invoke("invite", { code }) }); toast(T("codeCopied")); };
   const moveTo = (r2, at) => sure(T("moveTitle", r2.name), T("moveText", me.room), T("move"), () => go(r2.code, r2.name, at));
   // Within the server one changes rooms at once; into another server only after a question.
   function enterPlace(s, at) { if (!me) return go(s.code, s.name, at); if (me.code !== s.code) return moveTo(s, at); if (me.at !== at) invoke("room_go", { at }); }
+  const addPlace = (code, text) => askName(T(text ? "addChat" : "addPlace"), "", (name) => arrange(code, { t: "room-add", name, ...(text ? { chat: true } : {}) }));
+  function timer_(code, since, heads) { const e = make("span", { className: "timer", dir: "ltr", title: T("inside", heads), textContent: lasted(code, since) }); Object.assign(e.dataset, { code, since }); return e; }
   function askName(title, value, then) { $("renameTitle").textContent = title; $("renameName").value = value; $("renameForm").onsubmit = (e) => { e.preventDefault(); const name = $("renameName").value.trim().slice(0, 32); $("renameBox").close(); if (name) then(name); }; $("renameBox").showModal(); $("renameName").select(); }
   function carry(code, from, p, x, y) { actions(T("carryTo", called(p.name)), carries(code, from, p), x, y); }
   const carries = (code, from, p) => placesOf(code).filter((r) => r.id !== from).map((r) => ["sound", placeName(r), () => take(code, p, r.id, p === me)]);
@@ -189,7 +213,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       return to === was ? null : next < 0 ? [rest.at(-1), "after"] : [rest[next], "before"];
     }, (at, side) => order(code, id, all.filter((x) => x !== id).indexOf(at) + (side === "after")));
   }
-  function order(code, id, to) { const ids = placesOf(code).map((r) => r.id).filter((x) => x !== id); ids.splice(to, 0, id); arrange(code, { t: "room-order", ids }); }
+  function order(code, id, to, list = placesOf(code)) { const ids = list.map((r) => r.id).filter((x) => x !== id); ids.splice(to, 0, id); arrange(code, { t: "room-order", ids }); }
   // The title: the server, and which of its rooms.
   function titled() { const all = placesOf(me.code); $("roomName").replaceChildren(make("span", { textContent: me.room, dir: "auto" }), ...(all.length > 1 ? [make("i"), make("small", { textContent: placeName(all.find((r) => r.id === me.at)), dir: "auto" })] : [])); }
   // A code or an invitation: the server joins the list and is shown, and one speaks only after pressing a room.
@@ -237,7 +261,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   async function enter(input, name, at = "") {
     let r; try { r = await engine("room_enter", { code: format(input), at }); } catch { return toast(T("badCode")); }
     const code = r.code, dev = await deviceMark(code);
-    me = { id: r.id, who: r.share, code, name: settings().name, handle: settings().handle, face: settings().faceKey, mic: false, cam: false, sharing: false, at, deaf: false, dev, kind: kindOf(), met: new Set(), modes: new Map() }; chosen = code; onServer();
+    me = { id: r.id, who: r.share, code, name: settings().name, handle: settings().handle, face: settings().faceKey, mic: false, cam: false, sharing: false, at, deaf: false, dev, kind: kindOf(), modes: new Map() }; chosen = code; onServer();
     roomName(name || settings().rooms.find((x) => x.code === code)?.name || T("room"));
     sound = new AudioContext({ latencyHint: "interactive" });
     out = sound.createGain(); out.connect(sound.destination); loudness(); speaker();
@@ -257,13 +281,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     for (const t of tiles.values()) t.el.remove(); tiles.clear(); placed = ""; send({ places: [], holes: [], quiet: false });
     sound?.close(); sound = null; solo = false; document.body.classList.remove("quietBars", "solo", "float", "dockAway");
     if (isFull()) await fullscreen(false);
-    if (message) toast(message);
+    if (message) toast(message); if (chat.at() && placesOf(chat.at().code).some((r) => r.id === chat.at().at)) chat.hide(); // a room's own chat goes with the room
     show("home"); renderRooms(); await engine("room_leave"); home();
-  }
-  // This account is already here from another device, most likely in the same place: two microphones and speakers would howl.
-  function second(m) {
-    const key = m.dev + "@" + me.at; if (me.met.has(key)) return; me.met.add(key);
-    me.mic = false; if (mic) mic.enabled = false; me.deaf = true; loudness(); changed(); toast(T("alsoHere"));
   }
   async function goodbye() { if (!me) return; for (const id of members.keys()) await say(id, { k: "bye" }); await leave(); }
   // What those outside see. The picture's key goes only to rooms where it is shown.
@@ -311,7 +330,6 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
         if (who !== m.who || dev !== m.dev) {
           for (const other of [...members.values()]) if (other !== m && other.who === who && other.dev === dev) forget(other); // came back
           Object.assign(m, { who, dev, kind: KINDS[v.kind] ? v.kind : "" }); m.prefs = prefs(who); setPref(m, {});
-          if (own(m) && !m.later) second(m);
         }
         m.share = typeof v.share === "string" && v.share.length < 200 ? v.share : who;
         Object.assign(m, { name: String(v.name || "").slice(0, 32), face: /^[0-9a-f]{32}$/.test(v.face) ? v.face : "", handle: /^[a-z0-9._]{3,20}$/.test(v.handle) ? v.handle : "", mic: !!v.mic, deaf: !!v.deaf, cam: !!v.cam, sharing: !!v.sharing });
@@ -481,7 +499,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     const wanted = new Map();
     for (const m of members.values()) if (m.sharing && m.who && !closed.has(place(m))) wanted.set("share" + m.id, m);
     if (me.sharing && !mineHidden) wanted.set("mine", me);
-    for (const m of [me, ...members.values()]) if (m.large && picture(m)) wanted.set("cam" + m.id, m);
+    for (const m of [me, ...members.values()]) if (above(m) && picture(m)) wanted.set("cam" + m.id, m);
     for (const [key, t] of tiles) if (!wanted.has(key)) {
       tiles.delete(key); t.el.remove(); if (focused === key) { if (solo) alone(); focused = null; } if (hovered === t) hovered = null;
       if (menu.m === t.m && menu.share === t.share) closeMenu();
@@ -524,7 +542,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     else if (tiles.has(key)) { solo = true; wasFull = isFull(); focused = key; document.body.classList.add("solo"); await fullscreen(true); }
     if (me) { hover(null); instant = true; layout(); }
   }
-  function toggleFocus(key) { closeMenu(); if (solo) return alone(); focused = focused === key ? null : key; layout(); }
+  function toggleFocus(key) { closeMenu(); if (solo) return alone(); focused = focused === key ? null : key; renderMembers(); layout(); }
 
   // Name and options appear over a picture while the mouse is on it.
   let hovered = null, unhover = null, placed = "";
@@ -571,7 +589,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       if (t.el.hidden || !t.to) continue;
       const p = Math.min(1, (now - t.start) / GLIDE), e = 1 - (1 - p) ** 3; t.at = t.to.map((v, i) => t.from[i] + (v - t.from[i]) * e); if (p < 1) more = true;
       const [x, y, w, h] = t.at; Object.assign(t.el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
-      if (t.number && t.live && !covered) places.push([t.number, pixels({ left: o.left + x, top: o.top + y, width: w, height: h }, bare ? 0 : 14)]);
+      if (t.number && t.live && !written()) places.push([t.number, pixels({ left: o.left + x, top: o.top + y, width: w, height: h }, bare ? 0 : 14)]);
     }
     // Pictures lie above the page, so whatever belongs on top of them is cut out.
     const on = (e, round) => pixels(e.getBoundingClientRect(), round), dock = document.body.classList.contains("float") && getComputedStyle($("dock")).visibility === "visible" && !solo;
@@ -580,7 +598,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       const r = hovered.el.getBoundingClientRect(), k = $("dock").getBoundingClientRect(), under = dock && [...hovered.label.children].some((e) => { const c = e.getBoundingClientRect(); return c.left < k.right + 4 && c.right > k.left - 4 && r.bottom - 36 < k.bottom + 4 && r.bottom - 8 > k.top - 4; });
       hovered.label.classList.toggle("up", under); hovered.label.classList.toggle("tight", under && r.top + 40 > k.top); // too small for both: the right button still has it all
     }
-    const holes = [...(narrow.matches && !document.body.classList.contains("noSide") ? [on($("side"), 0)] : []), ...(hovered && !hovered.el.hidden && !hovered.label.classList.contains("tight") ? [...hovered.label.children].map((e) => on(e, 9)) : []), ...(dock ? [on($("dock"), 20)] : []), ...(menu.m ? [on($("menu"), 16)] : []), ...(getComputedStyle($("toast")).visibility === "visible" ? [on($("toast"), 14)] : [])];
+    const holes = written() ? [] : [...(narrow.matches && !document.body.classList.contains("noSide") ? [on($("side"), 0)] : []), ...(hovered && !hovered.el.hidden && !hovered.label.classList.contains("tight") ? [...hovered.label.children].map((e) => on(e, 9)) : []), ...(dock ? [on($("dock"), 20)] : []), ...(menu.m ? [on($("menu"), 16)] : []), ...(getComputedStyle($("toast")).visibility === "visible" ? [on($("toast"), 14)] : [])];
     const quiet = bare && !hovered && !menu.m && !dock;
     const key = JSON.stringify([places, holes, quiet, [...tiles.values()].map((t) => t.number)]);
     if (key !== placed) { placed = key; send({ places, holes, quiet }); }
@@ -590,8 +608,9 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   let sending = false, next = null;
   async function send(v) { if (sending) { next = v; return; } sending = true; try { await invoke("tile_layout", v); } finally { sending = false; if (next) { const n = next; next = null; send(n); } } }
   // Something over the pictures is moving: keep its hole under it.
-  function follow(ms = 320) { followUntil = Math.max(followUntil, performance.now() + ms); step(); }
-  let unfold = () => {}, covered = false, calm = false; // calm: the room changed at once, so the pictures glide after it
+  // The timer is for a page that draws no frames just then: the last place still counts.
+  let settle = 0; function follow(ms = 320) { followUntil = Math.max(followUntil, performance.now() + ms); step(); clearTimeout(settle); settle = setTimeout(() => { if (me) step(); }, ms + 30); }
+  let unfold = () => {}, covered = false; const written = () => covered || (!!chat.at() && overlay.matches && !solo); let calm = false; // calm: the room changed at once, so the pictures glide after it
   new ResizeObserver(() => { if (!calm) instant = true; calm = false; layout(); }).observe($("grid")); new ResizeObserver(() => { if (me) layout(); }).observe($("people"));
   // A window over the page hides the pictures; they return once it has gone away.
   new MutationObserver(() => { const open = !!document.querySelector("dialog[open]"); if (open) { covered = true; layout(); } else if (covered) setTimeout(() => { covered = !!document.querySelector("dialog[open]"); layout(); }, 170); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
@@ -628,7 +647,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       // The picture stays clean: only the name shows, and the rest when the mouse rests on it.
       const joining = m !== me && !m.up; c.note.textContent = joining ? T("connecting") : ""; c.note.hidden = !joining;
       c.el.title = [m.handle && "@" + m.handle, { owner: T("owner"), admin: T("admin") }[rank(m.pid)], T(m.mic ? "micIsOn" : "micIsOff"), m.deaf && T("deafened"), silenced(m) && T("silenced"), m !== me && m.prefs.mute && T("muted"), m.sharing && (m === me ? T("youShare", me.shares) : T(closed.has(place(m)) ? "shareClosed" : "sharing"))].filter(Boolean).join(" · ");
-      c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(place(m)))); c.video.hidden = !stream; play(c.video, stream); c.el.classList.toggle("opening", m === me && !!me.opening);
+      // A camera that is up among the screens is not shown twice.
+      c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(place(m)))); const seen = !stream || (tiles.has("cam" + m.id) && (!focused || focused === "cam" + m.id)); c.video.hidden = seen; play(c.video, seen ? null : stream); c.el.classList.toggle("opening", m === me && !!me.opening);
     }
     renderRooms(); if (!tiles.size) layout();
     if (menu.m) renderMenu();
@@ -668,10 +688,10 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       if (saved.code !== me?.code && !outside.get(saved.code)?.banned) items.push(act("door", T("join"), () => enterPlace(saved, bestPlace(saved.code).id)));
       items.push(act("copy", T("copyCode"), () => copyRoom(saved.code)));
       if (saved.code === me?.code && rank(me.pid)) items.push(act("shield", T("manage"), () => $("manageButton").click()));
-      if (mayArrange(saved.code)) items.push(act("plus", T("addPlace"), () => askName(T("addPlace"), "", (name) => arrange(saved.code, { t: "room-add", name }))), act("photo", T("changeIcon"), () => pickIcon(saved.code)), ...(iconOf(saved.code) ? [act("eyeOff", T("dropIcon"), () => setIcon(saved.code, ""))] : []));
+      if (mayArrange(saved.code)) items.push(act("plus", T("addPlace"), () => addPlace(saved.code)), ...(outside.get(saved.code)?.chats ? [act("hash", T("addChat"), () => addPlace(saved.code, true))] : []), act("photo", T("changeIcon"), () => pickIcon(saved.code)), ...(iconOf(saved.code) ? [act("eyeOff", T("dropIcon"), () => setIcon(saved.code, ""))] : []));
       items.push(act("pen", T("renameHere"), () => askName(T("renameTitle"), saved.name, async (name) => { await invoke("room_rename", { code: saved.code, name }); if (me?.code === saved.code) { me.room = name; titled(); } home(); })));
       if (settings().face) { const hidden = settings().hidden.includes(saved.code); items.push(act(hidden ? "eye" : "eyeOff", T(hidden ? "showFace" : "hideFace"), async () => { await invoke("room_face", { code: saved.code, show: hidden }); await home(); if (me?.code === saved.code) showCard(); })); }
-      if (saved.code !== me?.code) items.push(act("bin", T("forget"), async () => { await invoke("room_forget", { code: saved.code }); outside.delete(saved.code); home(); }, true));
+      if (saved.code !== me?.code) items.push(act("bin", T("forget"), async () => { await invoke("room_forget", { code: saved.code }); outside.delete(saved.code); chat.forget(saved.code); home(); }, true));
     } else if (menu.share === "mine") {
       items.push(act("eyeOff", T("hideMine"), () => { mineHidden = true; syncTiles(); }), act("screenOff", T("shareOn"), () => $("shareButton").click()));
     } else if (m === me) {
@@ -693,7 +713,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       if (mayRemove(m) && placesOf(me.code).length > 1) items.push(act("sound", T("carry"), () => carry(me.code, me.at, m, menu.x, menu.y)));
       if (mayRemove(m)) items.push(act("leave", T("kick"), () => invoke("room_remove", { id: m.id, ban: false, name: m.name })), act("ban", T("ban"), () => ban(m), true));
     }
-    if (!saved && picture(m) && !menu.share) items.push(act("cam", T(m.large ? "smallCam" : "bigCam"), () => { m.large = !m.large; syncTiles(); }));
+    if (!saved && picture(m) && !menu.share) items.push(act("cam", T(above(m) ? "smallCam" : "bigCam"), () => { m.large = !above(m); syncTiles(); }));
     if (tiles.has(key)) items.push(act(solo ? "unfull" : "full", T(solo ? "unfull" : "full"), () => alone(key)));
     if (tiles.has(key) && !solo) items.push(act(focused === key ? "unfull" : "screen", T(focused === key ? "unfocus" : "focus"), () => toggleFocus(key)));
     put(el, items, fresh);
@@ -702,7 +722,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     el.replaceChildren(...items); el.hidden = false;
     const w = el.offsetWidth, h = el.offsetHeight;
     el.style.left = Math.max(8, Math.min(menu.x, innerWidth - w - 8)) + "px"; el.style.top = Math.max(8, Math.min(menu.m?.above ? menu.y - h : menu.y, innerHeight - h - 8)) + "px";
-    if (fresh) { el.style.setProperty("--ox", menu.x - el.offsetLeft + "px"); el.style.setProperty("--oy", menu.y - el.offsetTop + "px"); el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh"); follow(220); } else step();
+    if (fresh) { el.style.setProperty("--ox", menu.x - el.offsetLeft + "px"); el.style.setProperty("--oy", menu.y - el.offsetTop + "px"); el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh"); el.scrollTop = 0; follow(220); } else step();
   }
   // ---- Beside the microphone and the camera: devices, volumes, a look at oneself ----
   let shown = null; // the camera, opened only to look at it
@@ -713,6 +733,14 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     const all = await navigator.mediaDevices.enumerateDevices(), r = button.getBoundingClientRect(); if (!me) return;
     openMenu({ saved: {}, panel: what, above: true, all }, false, document.documentElement.dir === "rtl" ? r.right - 270 : r.left - 60, r.top - 12);
   }
+  // Holding a finger on the button, or the right mouse button, opens the same.
+  let holding = false;
+  function hold(button, open) {
+    let t = 0; button.addEventListener("pointerdown", (e) => { holding = false; clearTimeout(t); if (e.pointerType !== "mouse") t = setTimeout(() => { holding = true; navigator.vibrate?.(12); open(); }, 450); });
+    for (const n of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(n, () => clearTimeout(t));
+    button.addEventListener("click", (e) => { if (holding) { e.stopImmediatePropagation(); e.preventDefault(); holding = false; } }, true); button.oncontextmenu = (e) => { e.preventDefault(); if (e.pointerType === "mouse") open(); };
+  }
+  hold($("micButton"), () => openPanel("mic", $("micButton"))); hold($("camButton"), () => openPanel("cam", $("camButton")));
   $("micMore").onclick = (e) => openPanel("mic", e.currentTarget); $("camMore").onclick = (e) => openPanel("cam", e.currentTarget); $("deafButton").onclick = deafen;
   function panel(el, m, fresh, act, level) {
     const real = (key) => m.all.filter((d) => d.kind === DEVICES[key][0] && d.deviceId && !["default", "communications"].includes(d.deviceId));
@@ -738,7 +766,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   }
   async function look(m) { try { const t = cam || (await openDevice("video", "cam", CAMERA)); if (menu.m === m) shown = t; else if (t !== cam) t.stop(); } catch (e) { trouble(e, "aCam"); } }
   setInterval(() => { const bars = $("micLevel"); if (!bars || $("menu").hidden) return; const a = me?.meter; let v = 0; if (a) { const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); v = Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length); } const n = me?.mic && v > 0 ? Math.max(0, Math.min(22, Math.round((20 * Math.log10(v) + 55) / 2))) : 0; [...bars.children].forEach((b, i) => b.classList.toggle("on", i < n)); }, 60);
-  addEventListener("mousedown", (e) => { if (menu.m && !$("menu").contains(e.target) && !e.target.closest(".dots,.chev")) closeMenu(); });
+  addEventListener("mousedown", (e) => { if (menu.m && !holding && !$("menu").contains(e.target) && !e.target.closest(".dots,.chev")) closeMenu(); });
 
   async function tick() {
     if (!me) return;
@@ -768,7 +796,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   }
   document.addEventListener("click", (e) => { if (e.target.closest("#frame > main,#roomList li") && !e.target.closest(".dots,.dropped")) unfold(); });
   $("dockMore").onclick = () => {
-    const r = $("dockMore").getBoundingClientRect(), list = [["mic", T("micMore"), () => openPanel("mic", $("dockMore"))], ["full", T(isFull() ? "unfull" : "full"), () => $("roomFull").click()], ["invite", T("invite"), () => $("roomCopy").click()]];
+    const r = $("dockMore").getBoundingClientRect(), list = [["mic", T("micMore"), () => openPanel("mic", $("dockMore"))], ["cam", T("camMore"), () => openPanel("cam", $("dockMore"))], ["full", T(isFull() ? "unfull" : "full"), () => $("roomFull").click()], ["invite", T("invite"), () => $("roomCopy").click()]];
     if (tiles.size) list.unshift(["people", $("peopleWord").textContent, () => $("peopleButton").click()]);
     if (rank(me.pid)) list.push(["shield", T("manage"), () => $("manageButton").click()]);
     actions(me.room, list, r.left, r.top - 60 - list.length * 44);
@@ -797,7 +825,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function restDock() { idle = 0; if (!me || near || !classes.contains("float")) return; if (busy()) return dockLater(); classes.add("dockAway"); follow(); }
   function restBars() {
     if (!me || !isFull() || !tiles.size) return;
-    if (busy() || near || document.querySelector(":is(#titleBar,#side,#people,#closed):hover")) { barsIdle = setTimeout(restBars, REST); return; }
+    if (busy() || near || document.querySelector(":is(#titleBar,#side,#people,#closed,#chat):hover")) { barsIdle = setTimeout(restBars, REST); return; }
     classes.add("quietBars"); instant = true; layout();
   }
   addEventListener("mousemove", (e) => { if (me && e.moved && document.body.dataset.view === "room") wake(e.clientX, e.clientY); });
@@ -810,13 +838,14 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   }
   const zoomed = ([n, x, y, turn]) => { const t = byNumber(n); if (!t) return; const r = t.el.getBoundingClientRect(); closer(t, r.left + x / devicePixelRatio, r.top + y / devicePixelRatio, turn); };
   addEventListener("wheel", (e) => {
-    if (!e.ctrlKey || !me || covered || e.target.closest?.("#menu,#dock")) return;
+    if (!e.ctrlKey || !me || written() || e.target.closest?.("#menu,#dock,#chat")) return;
     const t = [...tiles.values()].find((t) => { const r = t.el.getBoundingClientRect(); return t.number && t.live && !t.el.hidden && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; }); if (!t) return;
     e.preventDefault(); const d = e.deltaMode ? e.deltaY * 33 : e.deltaY; closer(t, e.clientX, e.clientY, -d / (Math.abs(d) < 50 ? 20 : 100)); // small ones: two fingers on a touchpad
   }, { passive: false });
+  const camsChanged = () => { if (!me) return; for (const m of [me, ...members.values()]) m.large = undefined; syncTiles(); };
   const pingChanged = () => { if (me) for (const m of [me, ...members.values()]) showPing(m); }, modeChanged = () => { me?.modes.clear(); for (const m of members.values()) setPref(m, {}); };
   addEventListener("keydown", (e) => {
-    if (!me || document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape" && menu.m && !me) return closeMenu(); if (!me || document.querySelector("dialog[open]")) return;
     if (e.key === "Escape") { if (menu.m) closeMenu(); else if (solo) alone(); else if (focused) toggleFocus(focused); else if (isFull()) fullscreen(false).then(() => wake()); }
     if (e.key === "F11") { e.preventDefault(); if (solo) alone(); else fullscreen().then(() => wake()); }
   });
@@ -841,9 +870,9 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   $("micStart").onchange = () => stored("micStart", $("micStart").checked ? "" : "off");
   navigator.mediaDevices.addEventListener("devicechange", () => { if ($("settings").open) fillDevices(); if (me && mic && !stored("mic")) openMic().catch(() => {}); });
   // Another language: everything that is on the page now is written again.
-  function reword() { drawn = ""; renderRooms(); if (me) { renderBar(); syncTiles(); renderManage(); pingChanged(); } $("peopleWord").textContent = T(document.body.classList.contains("noPeople") ? "showPeople" : "hidePeople"); }
+  function reword() { drawn = ""; renderRooms(); if (me) { renderBar(); syncTiles(); renderManage(); pingChanged(); } chat.reword(); $("peopleWord").textContent = T(document.body.classList.contains("noPeople") ? "showPeople" : "hidePeople"); }
 
   // While this account is here from another device too, a share of this one goes by a name of its own.
   const shareName = () => ([...members.values()].some(own) ? me.id : "");
-  return { shareName, doubled, go, visit, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
+  return { shareName, doubled, go, visit, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, camsChanged, chat: (v) => chat.hear(v), pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
 }

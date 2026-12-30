@@ -60,17 +60,53 @@ const speaks = (request) => (request.headers.get("Sec-WebSocket-Protocol") || ""
 // The first to enter owns it and may appoint admins; both may make, name and remove rooms, carry people from one to
 // another, silence them, send them out or ban them. A person is known by the hash of a secret made for this server
 // only, a computer by a mark made for this server only. Versions before 3.4 know of one room: the first.
+//
+// Text: every room has a chat of its own, and `chats` are places with nothing but one. Messages come sealed like the
+// names, are kept for good, and are told to everyone who has the program open. Versions before 3.6 hear nothing of them.
 const MAX_MEMBERS = 100, MAX_IN_ROOM = 25, MAX_ROOMS = 50;
 const MAX_WATCHERS = 200, MAX_CARD = 800, MAX_BANS = 200;
 const PARTY_TTL = 365 * 24 * 3600 * 1000;
-const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", icon: "", rooms: [{ id: "main", d: "" }] }); // the name is sealed, like everyone's
+const MAX_CHAT = 9_000, CHAT_PAGE = 50, CHATS_PER_DAY = 50_000, CHAT_SHARE = 5; // writes are counted for the whole account, a few at a time
+const RETURN = 20_000; // how long an empty room waits for the last one, whose connection broke
+const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", icon: "", rooms: [{ id: "main", d: "" }], chats: [{ id: "chat", d: "" }] }); // the name is sealed, like everyone's
 const HEX64 = /^[0-9a-f]{64}$/, sealed = (d) => (typeof d === "string" && d.length <= MAX_CARD ? d : "");
 export class Party extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => { this.room = { ...NOBODY(), ...(await ctx.storage.get("room")) }; });
+    this.last = new Map(); this.heard = []; this.paid = 0;
   }
+  // ---- Text ----
+  sql(q, ...a) {
+    if (!this.table) { this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chat (at TEXT, n INTEGER, pid TEXT, d TEXT, PRIMARY KEY (at, n)) WITHOUT ROWID"); this.table = true; }
+    return this.ctx.storage.sql.exec(q, ...a);
+  }
+  // A message's number is the time it came, so numbers only grow and need no second list.
+  newest(at) { if (!this.last.has(at)) this.last.set(at, this.sql("SELECT n FROM chat WHERE at = ? ORDER BY n DESC LIMIT 1", at).toArray()[0]?.n || 0); return this.last.get(at); }
+  async chat(ws, from, m) {
+    if (![...this.room.rooms, ...this.room.chats].some((r) => r.id === m.at)) return;
+    const tell = (v) => { const text = JSON.stringify(v); for (const x of this.open("watch")) x.send(text); }, at = m.at;
+    if (m.t === "chat-get") {
+      const before = Number.isSafeInteger(m.before) ? m.before : Number.MAX_SAFE_INTEGER, list = this.sql("SELECT n, pid, d FROM chat WHERE at = ? AND n < ? ORDER BY n DESC LIMIT ?", at, before, CHAT_PAGE + 1).toArray();
+      ws.send(JSON.stringify({ t: "chat-log", at, before: m.before, more: list.length > CHAT_PAGE, list: list.slice(0, CHAT_PAGE).reverse() }));
+    } else if (m.t === "chat-send") {
+      const k = typeof m.k === "string" ? m.k.slice(0, 40) : "", key = from.pid + k, again = k && this.heard.find((h) => h.key === key);
+      if (again) return ws.send(JSON.stringify(again.told)); // sent twice, because the answer to the first was lost
+      if (typeof m.d !== "string" || !m.d || m.d.length > MAX_CHAT) return;
+      const now = Date.now(); from.chats = (from.chats || []).filter((t) => t > now - 10_000);
+      if (from.chats.length >= 12) return ws.send(JSON.stringify({ t: "chat-no", at, k, why: "fast" }));
+      from.chats.push(now); ws.serializeAttachment(from);
+      if (!this.paid) { if (!(await this.env.BUDGET.get(this.env.BUDGET.idFromName("chat")).spend(CHAT_SHARE, CHATS_PER_DAY))) return ws.send(JSON.stringify({ t: "chat-no", at, k, why: "day" })); this.paid += CHAT_SHARE; }
+      this.paid--; const n = Math.max(now, this.newest(at) + 1); this.sql("INSERT INTO chat (at, n, pid, d) VALUES (?, ?, ?, ?)", at, n, from.pid, m.d); this.last.set(at, n);
+      const told = { t: "chat", at, k, n, pid: from.pid, d: m.d }; if (k) this.heard = [...this.heard.slice(-60), { key, told }]; tell(told);
+    } else if (m.t === "chat-drop" && Number.isSafeInteger(m.n)) {
+      const one = this.sql("SELECT pid FROM chat WHERE at = ? AND n = ?", at, m.n).toArray()[0]; if (!one || (one.pid !== from.pid && !this.role(from.pid))) return;
+      this.sql("DELETE FROM chat WHERE at = ? AND n = ?", at, m.n); this.heard = this.heard.filter((h) => h.told.n !== m.n || h.told.at !== at); this.last.delete(at); tell({ t: "chat-gone", at, n: m.n });
+    }
+  }
+  // ---- Since when somebody is in a room: everyone inside carries it, so it ends with the last of them ----
+  since(at, list) { const all = list.map((ws) => ws.deserializeAttachment()).filter((a) => a.at === at && a.since).map((a) => a.since); return all.length ? Math.min(...all) : 0; }
   open(tag, except) {
     return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN && ws !== except);
   }
@@ -103,6 +139,8 @@ export class Party extends DurableObject {
       const known = (at) => this.room.rooms.some((r) => r.id === at) && at, before = old.map((ws) => ws.deserializeAttachment().at).at(-1);
       who.at = known(url.searchParams.get("at")) || known(before) || this.room.rooms[0].id;
     }
+    const left = !watching && pid && !this.since(who.at, [...old, ...others]) && (await this.ctx.storage.get("left"));
+    if (!watching) who.since = this.since(who.at, [...old, ...others]) || (left && left.at === who.at && left.pid === pid && left.t > Date.now() - RETURN ? left.since : Date.now());
     const beside = others.filter((ws) => ws.deserializeAttachment().at === who.at);
     if (others.length >= (watching ? MAX_WATCHERS : MAX_MEMBERS) || (!watching && beside.length >= MAX_IN_ROOM)) return reject(4008, "full");
     const [client, server] = Object.values(new WebSocketPair());
@@ -131,14 +169,16 @@ export class Party extends DurableObject {
     const who = ws.deserializeAttachment(); if (who.at === at || !this.room.rooms.some((r) => r.id === at)) return true;
     const beside = this.members(ws, at); if (beside.length >= MAX_IN_ROOM && !always) return false;
     for (const other of this.members(ws, who.at)) other.send(JSON.stringify({ t: "leave", id: who.id, removed: true }));
-    who.at = at; ws.serializeAttachment(who); this.welcome(ws, who, beside, true);
+    who.at = at; who.since = this.since(at, beside) || Date.now(); ws.serializeAttachment(who); this.welcome(ws, who, beside, true);
     return true;
   }
   save() { return this.ctx.storage.put("room", this.room); }
   // What those outside see: who is in, and who else has the program open.
   inside(except) {
     const list = (tag) => this.open(tag, except).map((ws) => { const { pid, card, at } = ws.deserializeAttachment(); return { pid, d: card, at }; });
-    return JSON.stringify({ t: "inside", name: this.room.name, icon: this.room.icon || "", rooms: this.room.rooms, people: list("in"), online: list("watch") });
+    const inside = this.members(except), rooms = this.room.rooms.map((r) => ({ ...r, since: this.since(r.id, inside) })), last = {};
+    for (const { id } of [...rooms, ...this.room.chats]) last[id] = this.newest(id);
+    return JSON.stringify({ t: "inside", name: this.room.name, icon: this.room.icon || "", rooms, chats: this.room.chats, last, now: Date.now(), people: list("in"), online: list("watch") });
   }
   news(except) {
     const watchers = this.open("watch", except); if (!watchers.length) return;
@@ -181,17 +221,19 @@ export class Party extends DurableObject {
       const theirs = this.role(pid); if (target.id !== from.id && (theirs === "owner" || (theirs && mine !== "owner"))) return;
       const place = this.members().find((x) => x.deserializeAttachment().id === target.id);
       if (!this.place(place, m.at)) ws.send(JSON.stringify({ t: "full" })); this.news();
-    } else if (m.t === "room-add" && sealed(m.d) && this.room.rooms.length < MAX_ROOMS) {
-      this.room.rooms = [...this.room.rooms, { id: crypto.randomUUID().slice(0, 8), d: sealed(m.d) }]; await this.save(); this.tellRoles(); this.news();
+    } else if (m.t === "room-add" && sealed(m.d) && this.room[m.chat ? "chats" : "rooms"].length < MAX_ROOMS) {
+      const kind = m.chat ? "chats" : "rooms"; this.room[kind] = [...this.room[kind], { id: crypto.randomUUID().slice(0, 8), d: sealed(m.d) }]; await this.save(); this.tellRoles(); this.news();
     } else if (m.t === "room-name" && sealed(m.d)) {
-      this.room.rooms = this.room.rooms.map((r) => (r.id === m.at ? { ...r, d: sealed(m.d) } : r)); await this.save(); this.tellRoles(); this.news();
+      for (const kind of ["rooms", "chats"]) this.room[kind] = this.room[kind].map((r) => (r.id === m.at ? { ...r, d: sealed(m.d) } : r)); await this.save(); this.tellRoles(); this.news();
+    } else if (m.t === "room-drop" && this.room.chats.some((r) => r.id === m.at)) {
+      this.room.chats = this.room.chats.filter((r) => r.id !== m.at); await this.save(); this.forgetChat(m.at); this.news();
     } else if (m.t === "room-drop" && this.room.rooms.length > 1 && this.room.rooms.some((r) => r.id === m.at)) {
-      this.room.rooms = this.room.rooms.filter((r) => r.id !== m.at); await this.save();
+      this.room.rooms = this.room.rooms.filter((r) => r.id !== m.at); await this.save(); this.forgetChat(m.at);
       for (const inside of this.members(null, m.at)) this.place(inside, this.room.rooms[0].id, true);
       this.tellRoles(); this.news();
-    } else if (m.t === "room-order" && Array.isArray(m.ids) && m.ids.length === this.room.rooms.length) {
-      const next = [...new Set(m.ids)].map((id) => this.room.rooms.find((r) => r.id === id)).filter(Boolean); // every room, once
-      if (next.length === this.room.rooms.length) { this.room.rooms = next; await this.save(); this.tellRoles(); this.news(); }
+    } else if (m.t === "room-order" && Array.isArray(m.ids)) {
+      const kind = this.room.chats.some((r) => r.id === m.ids[0]) ? "chats" : "rooms", next = [...new Set(m.ids)].map((id) => this.room[kind].find((r) => r.id === id)).filter(Boolean); // every room, once
+      if (next.length === this.room[kind].length && m.ids.length === next.length) { this.room[kind] = next; await this.save(); this.tellRoles(); this.news(); }
     } else if (m.t === "icon" && sealed(m.d)) {
       this.room.icon = sealed(m.d); await this.save(); this.news(); // where the picture is kept, sealed; the picture itself is in a Vault
     } else if (m.t === "name" && sealed(m.d)) {
@@ -206,6 +248,7 @@ export class Party extends DurableObject {
       for (const x of this.open("watch")) if (x.deserializeAttachment().pid === pid) this.hello(x, pid);
     }
   }
+  forgetChat(at) { this.sql("DELETE FROM chat WHERE at = ?", at); this.last.delete(at); }
   async webSocketMessage(ws, raw) {
     const from = ws.deserializeAttachment(), now = Date.now();
     if (now - from.windowStart > 60000) { from.windowStart = now; from.count = 0; }
@@ -218,26 +261,29 @@ export class Party extends DurableObject {
       if (from.card === sealed(m.d)) return;
       from.card = sealed(m.d); ws.serializeAttachment(from); return this.news();
     }
+    if (this.ctx.getTags(ws).includes("watch") && ["chat-get", "chat-send", "chat-drop"].includes(m?.t)) return this.chat(ws, from, m);
     // From outside, admins may arrange the rooms and carry people between them.
     if (this.ctx.getTags(ws).includes("watch") && !["move", "room-add", "room-name", "room-drop", "room-order", "icon", "name"].includes(m?.t)) return;
     if (typeof m?.t === "string") return this.command(from, m, ws);
     if (typeof m?.to !== "string" || typeof m.d !== "string" || !/^[0-9a-f]{32}$/.test(m.to)) return;
     for (const target of this.open(m.to)) if (target.deserializeAttachment().at === from.at) target.send(JSON.stringify({ t: "sig", from: from.id, d: m.d }));
   }
-  gone(ws) {
-    const { id, at } = ws.deserializeAttachment();
+  gone(ws, broke) {
+    const { id, at, pid, since } = ws.deserializeAttachment();
     if (this.open(id, ws).length) return;
+    if (broke && pid && since && this.ctx.getTags(ws).includes("in") && !this.members(ws, at).length) this.ctx.storage.put("left", { at, pid, since, t: Date.now() });
     if (this.ctx.getTags(ws).includes("in")) for (const other of this.members(ws, at)) other.send(JSON.stringify({ t: "leave", id }));
     this.news(ws);
   }
   webSocketClose(ws, code) {
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch {}
-    this.gone(ws);
+    this.gone(ws, code === 1006);
   }
-  webSocketError(ws) { this.gone(ws); }
+  webSocketError(ws) { this.gone(ws, true); }
   async alarm() {
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + PARTY_TTL);
-    await this.ctx.storage.deleteAll(); this.room = NOBODY();
+    if (this.sql("SELECT n FROM chat LIMIT 1").toArray().length) return; // what was written is kept for good
+    await this.ctx.storage.deleteAll(); this.room = NOBODY(); this.table = false; this.last.clear();
   }
 }
 

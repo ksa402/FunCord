@@ -37,8 +37,40 @@ fn room_name(room: &Room, sealed: &Value) -> Value {
 
 /// The rooms of a server, with the names readable. Empty names belong to the first room, which nobody named.
 fn places(room: &Room, list: &Value) -> Value {
-    let one = |x: &Value| json!({ "id": x["id"], "name": room_name(room, &x["d"]) });
-    list.as_array().map(|l| l.iter().map(one).collect::<Vec<_>>()).filter(|l| !l.is_empty()).unwrap_or_else(|| vec![json!({ "id": "main", "name": "" })]).into()
+    let all = named(room, list);
+    if all.is_empty() { json!([{ "id": "main", "name": "" }]) } else { all.into() }
+}
+/// `since`: when somebody came into the empty room, by the server's clock.
+fn named(room: &Room, list: &Value) -> Vec<Value> {
+    let one = |x: &Value| json!({ "id": x["id"], "name": room_name(room, &x["d"]), "since": x["since"] });
+    list.as_array().map(|l| l.iter().map(one).collect()).unwrap_or_default()
+}
+
+/// Text is sealed for its place and its writer, so the server can neither read it nor put it into another mouth.
+fn chat_context(at: &str, pid: &str) -> String {
+    format!("chat>{at}>{pid}")
+}
+/// A message as the page shows it. Nothing for one that cannot be read.
+fn message(room: &Room, at: &str, m: &Value) -> Option<Value> {
+    let pid = m["pid"].as_str()?;
+    let v = room.unseal(&chat_context(at, pid), m["d"].as_str()?).ok()?;
+    let face = v["face"].as_str().filter(|f| crate::vault::is_face_key(f)).unwrap_or("");
+    Some(json!({ "n": m["n"], "pid": pid, "name": crate::short_name(&v["name"]), "face": face, "text": v["text"].as_str()?.chars().take(4000).collect::<String>() }))
+}
+/// What the server says about a chat, readable.
+fn chat_news(room: &Room, code: &str, m: &Value) -> Option<Value> {
+    let at = m["at"].as_str()?;
+    let mut news = json!({ "code": code, "t": m["t"], "at": at, "k": m["k"], "n": m["n"], "why": m["why"], "before": m["before"], "more": m["more"] });
+    match m["t"].as_str()? {
+        "chat" => news["m"] = message(room, at, m)?,
+        "chat-log" => {
+            news["list"] = m["list"].as_array()?.iter().filter_map(|x| message(room, at, x)).collect::<Vec<_>>().into();
+            news["first"] = m["list"][0]["n"].clone(); // where older ones end, also when this one could not be read
+        }
+        "chat-gone" | "chat-no" => {}
+        _ => return None,
+    }
+    Some(news)
 }
 
 pub struct Party {
@@ -138,6 +170,7 @@ impl Drop for Party {
 enum Ask {
     Show(Value),
     Arrange(Value),
+    Write { at: String, key: String, text: String },
 }
 
 /// Looks at a saved room from outside: who is in it, and who else has the program open.
@@ -159,6 +192,10 @@ impl Watch {
     /// The server decides whether this person may.
     pub fn arrange(&self, what: Value) {
         let _ = self.name.send(Ask::Arrange(what));
+    }
+    /// A message for everyone in the server. `key`: by which the page knows it again.
+    pub fn write(&self, at: String, key: String, text: String) {
+        let _ = self.name.send(Ask::Write { at, key, text });
     }
 }
 
@@ -186,6 +223,10 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                             }
                             m
                         }
+                        Ask::Write { at, key, text } => {
+                            let Some(pid) = me.as_str() else { continue }; // not connected yet: the page offers to send it again
+                            json!({ "t": "chat-send", "at": at, "k": key, "d": room.seal(&chat_context(&at, pid), &json!({ "name": card["name"], "face": card["face"], "text": text })) })
+                        }
                     });
                 }
                 m = signal.rx.recv() => match m {
@@ -199,10 +240,14 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                         let mut seen: Vec<Value> = people.iter().map(|p| p["pid"].clone()).chain([me.clone()]).collect();
                         let mut online = readable(&room, &m["online"]);
                         online.retain(|p| !seen.contains(&p["pid"]) && { seen.push(p["pid"].clone()); true });
-                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "icon": room_name(&room, &m["icon"]), "rooms": places(&room, &m["rooms"]), "you": me, "people": people, "online": online }));
+                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "icon": room_name(&room, &m["icon"]), "rooms": places(&room, &m["rooms"]), "chats": named(&room, &m["chats"]), "last": m["last"], "now": m["now"], "you": me, "people": people, "online": online }));
                     }
                     Some(Incoming::Message(m)) if m["t"] == "removed" => ui("presence", json!({ "code": code, "banned": true })),
-                    Some(Incoming::Message(_)) => {}
+                    Some(Incoming::Message(m)) => {
+                        if let Some(news) = chat_news(&room, &code, &m) {
+                            ui("chat", news);
+                        }
+                    }
                     Some(Incoming::Fatal(_)) | None => break,
                 },
             }
@@ -222,5 +267,18 @@ mod test {
         let list = readable(&room, &json!([{ "pid": "a", "d": card["d"] }, { "pid": "b", "d": "" }, { "pid": "c", "d": Room::party("x").seal("card", &json!({ "name": "y" })) }]));
         assert_eq!((list[0]["name"].as_str().unwrap().chars().count(), &list[0]["sharing"], &list[0]["pid"]), (32, &json!(true), &json!("a")));
         assert!(list[1]["name"] == "بدون اسم" && list[2]["name"] == "بدون اسم");
+    }
+    #[test]
+    fn messages() {
+        let room = Room::party("B3K6-ZSQB-CEJ6-7G10");
+        let d = room.seal(&chat_context("chat", "a"), &json!({ "name": "سعد", "face": "x", "text": "خ".repeat(2000) }));
+        assert!(d.len() < 9000); // the server keeps no longer ones
+        let read = |at: &str, pid: &str| chat_news(&room, "c", &json!({ "t": "chat", "at": at, "n": 5, "pid": pid, "d": d }));
+        let m = read("chat", "a").unwrap();
+        assert!(m["m"]["name"] == "سعد" && m["m"]["face"] == "" && m["m"]["n"] == 5);
+        assert!(read("main", "a").is_none() && read("chat", "b").is_none());
+        let log = chat_news(&room, "c", &json!({ "t": "chat-log", "at": "chat", "more": true, "list": [{ "n": 1, "pid": "a", "d": "?" }, { "n": 2, "pid": "a", "d": d }] })).unwrap();
+        assert!(log["list"].as_array().unwrap().len() == 1 && log["first"] == 1 && log["more"] == true);
+        assert!(chat_news(&room, "c", &json!({ "t": "else", "at": "chat" })).is_none());
     }
 }

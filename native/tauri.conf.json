@@ -1,7 +1,7 @@
 {
   "productName": "FunCord",
   "mainBinaryName": "FunCord",
-  "version": "3.5.1",
+  "version": "3.6.0",
   "identifier": "app.funcord",
   "build": {
     "frontendDist": "ui"

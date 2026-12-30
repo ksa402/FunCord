@@ -13,6 +13,7 @@
   <button class="soft" id="roomCopy" data-i="invite"><span data-t="invite"></span></button>
   <button class="soft" id="manageButton" data-i="shield" hidden><span data-t="manage"></span></button>
   <span class="gap"></span>
+  <button class="bare" id="chatToggle" data-i="chat" data-tip="chatHere" hidden></button>
   <button id="updateButton" hidden></button>
   <div id="windowButtons" dir="ltr">
     <button id="winSmall" data-i="winSmall" data-tip="minimize"></button><button id="winLarge" data-i="winLarge" data-tip="maximize"></button><button id="winClose" data-i="close" data-tip="close"></button>
@@ -30,9 +31,9 @@
     <div id="pane">
     <div id="paneHead"><b id="paneName"></b></div>
     <ul id="roomList"></ul>
-    <button class="quiet" id="addPlace" data-i="plus" hidden><span data-t="addPlace"></span></button>
     <div id="mates" hidden><ul id="mateList"></ul><p id="matesNote"></p><button id="matesSign" class="signOpen" data-t="signShort"></button></div>
     <button class="quiet" id="addMate" data-i="invite" hidden><span data-t="addMate"></span></button>
+    <button id="updateCard" hidden></button>
     <div id="meCard"><button id="meButton"><span id="meFace"></span><span class="two"><b id="meName"></b><small id="meHandle" dir="ltr"></small></span></button><button class="bare" id="deafButton" data-i="ears" data-tip="deafen"></button><button class="bare" id="settingsButton" data-i="gear" data-tip="settings"></button></div>
     </div>
   </aside>
@@ -45,7 +46,7 @@
     <div id="lobby" hidden>
       <h1 id="lobbyName"></h1><p id="lobbyState"></p>
       <div id="lobbyPeople"></div>
-      <div class="row"><button id="lobbyJoin" class="primary big"></button><button id="lobbyCopy" class="big" data-i="invite"><span data-t="invite"></span></button></div>
+      <div class="row"><button id="lobbyJoin" class="primary big"></button><button id="lobbyChat" class="big" data-i="chat"><span data-t="chat"></span></button><button id="lobbyCopy" class="big" data-i="invite"><span data-t="invite"></span></button></div>
       <div id="lobbyOnline"></div>
     </div>
   </main>
@@ -102,6 +103,13 @@
       <button id="watchMode"></button><button id="full" data-i="full"><span data-t="full"></span></button>
     </div>
   </main>
+
+  <section id="chat" hidden>
+    <header><span id="chatIcon"></span><h2 id="chatName" dir="auto"></h2><button class="bare" id="chatClose" data-i="close" data-tip="chatClose"></button></header>
+    <div id="chatList" tabindex="0"><ul id="chatRows"></ul></div>
+    <button id="chatNew" class="primary" data-i="down" hidden><span data-t="chatNewest"></span></button>
+    <form id="chatForm"><textarea id="chatText" rows="1" maxlength="2000" autocomplete="off"></textarea><button class="primary" id="chatSend" data-i="send" data-tip="chatSend"></button></form>
+  </section>
 </div>
 
 <main id="hello" hidden>
@@ -203,7 +211,7 @@
 <dialog id="settings">
   <nav id="tabs">
     <h2 data-t="settings"></h2>
-    <button data-tab="profile" data-i="user"><span data-t="tProfile"></span></button><button data-tab="voice" data-i="mic"><span data-t="tVoice"></span></button><button data-tab="watching" data-i="screen"><span data-t="tWatch"></span></button><button data-tab="look" data-i="look"><span data-t="tLook"></span></button><button data-tab="more" data-i="tune"><span data-t="tMore"></span></button>
+    <button data-tab="profile" data-i="user"><span data-t="tProfile"></span></button><button data-tab="voice" data-i="mic"><span data-t="tVoice"></span></button><button data-tab="watching" data-i="screen"><span data-t="tWatch"></span></button><button data-tab="look" data-i="look"><span data-t="tLook"></span></button><button data-tab="battery" data-i="battery"><span data-t="tBattery"></span></button><button data-tab="more" data-i="tune"><span data-t="tMore"></span></button>
   </nav>
   <button class="bare closeBox" id="settingsClose" data-i="close" data-tip="close"></button>
   <div id="panes">
@@ -223,6 +231,7 @@
       <label class="switch"><span data-t="sMicStart"></span><input type="checkbox" id="micStart"></label>
       <label><span data-t="sCam"></span><select id="camSelect"></select></label>
       <label><span data-t="sSpeaker"></span><select id="speakerSelect"></select></label>
+      <h3 data-t="sCams"></h3><div class="seg" id="camsChoice"></div><p data-t="sCamsText"></p>
     </div>
     <div data-pane="watching">
       <h3 data-t="sMode"></h3><div class="choices" id="modeChoice"></div><p data-t="sModeText"></p>
@@ -231,6 +240,11 @@
     <div data-pane="look">
       <h3 data-t="sTheme"></h3><div class="looks" id="themeChoice"></div>
       <h3 data-t="sLang"></h3><div class="seg" id="langChoice"></div>
+    </div>
+    <div data-pane="battery">
+      <p data-t="batText"></p><p id="batterySaver" class="bad" data-t="batSaver" hidden></p>
+      <div class="line"><div><b data-t="batAndroid"></b><p id="batteryState" role="status"></p></div><button id="batteryAsk" class="primary" data-t="batAllow"></button></div>
+      <h3 data-t="batMaker"></h3><ol id="batterySteps"></ol><button id="batteryMaker" data-t="batOpen"></button>
     </div>
     <div data-pane="more">
       <div class="line"><div><b data-t="sDirect"></b><p data-t="sDirectText"></p></div><button id="directButton" data-t="open"></button></div>

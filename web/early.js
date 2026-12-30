@@ -9,6 +9,7 @@
     signedText: ["داخل بحساب قوقل. سيرفراتك وأصحابك محفوظين، وتلقاهم في أي جهاز تدخل منه.", "Signed in with Google. Your servers and friends are saved and follow you to any device."], signedOut: ["انتهى دخولك بهذا الجهاز. ادخل مرة ثانية.", "You were signed out on this device. Sign in again."],
     sHere: ["تعذر عرض الشير على هذا الجهاز.", "This device can't show the screen."], tooSlow: ["جهازك ما يلحق على كل الشيرات. أغلق وحدة منها أو اطلب دقة أقل.", "Your device can't keep up. Close a screen or ask for a lower quality."],
     devBlocked: ["{0} غير مسموح. اسمح له من إعدادات الموقع في المتصفح.", "The {0} is blocked. Allow it in the browser's settings for this site."], pickTitle: ["شارك شاشتك", "Share your screen"], pickFail: ["ما بدأت المشاركة.", "Sharing did not start."],
+    tVoice: ["الصوت", "Voice"], tLook: ["المظهر", "Look"], // short, for the row of a phone
     signWait: ["ننقلك إلى قوقل…", "Taking you to Google…"],
   };
   // Pinching belongs to the pictures, not to the page.

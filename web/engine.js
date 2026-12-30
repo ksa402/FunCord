@@ -30,7 +30,10 @@ async function readable(room, list) {
   return Promise.all((Array.isArray(list) ? list : []).map(async (x) => { const v = (await open(room, x.d)) || {}; return { ...v, name: short(v.name), face: secure.isHex(v.face, 32) ? v.face : "", pid: x.pid, at: x.at }; }));
 }
 const named = async (room, d) => { const v = await open(room, d, "name"); return typeof v?.name === "string" ? short(v.name) : ""; };
-async function places(room, list) { const l = await Promise.all((Array.isArray(list) ? list : []).map(async (x) => ({ id: x.id, name: await named(room, x.d) }))); return l.length ? l : [{ id: "main", name: "" }]; }
+const allNamed = (room, list) => Promise.all((Array.isArray(list) ? list : []).map(async (x) => ({ id: x.id, name: await named(room, x.d), since: x.since ?? null })));
+async function places(room, list) { const l = await allNamed(room, list); return l.length ? l : [{ id: "main", name: "" }]; }
+const chatContext = (at, pid) => `chat>${at}>${pid}`;
+async function message(room, at, m) { const v = await open(room, m.d, chatContext(at, m.pid)); return typeof v?.text === "string" ? { n: m.n, pid: m.pid, name: short(v.name), face: secure.isHex(v.face, 32) ? v.face : "", text: v.text.slice(0, 4000) } : null; }
 
 let inside = null; // the room one is in
 async function enter({ code, at }) {
@@ -61,16 +64,19 @@ async function watch(code) {
   const room = await secure.party(code), pass = await secure.passport(s.device, s.computer, room); if (w.over) return;
   const tell = async () => w.signal.send({ t: "card", d: await room.seal("card", card(code)) }); w.tell = tell;
   w.arrange = async ({ name, ...m }) => w.signal.send(name === undefined ? m : { ...m, d: await room.seal("name", { name }) });
+  let me = null; w.write = async ({ at, key, text }) => { if (me) w.signal.send({ t: "chat-send", at, k: key, d: await room.seal(chatContext(at, me), { ...card(code), text: [...text].slice(0, 2000).join("") }) }); };
   const start = () => {
-    let me = null; w.signal = new Signal(() => `${secure.server(code)}/peek/${room.id}/${hex(16)}`, pass, async (m) => {
+    me = null; w.signal = new Signal(() => `${secure.server(code)}/peek/${room.id}/${hex(16)}`, pass, async (m) => {
       if (w.over) return;
       if (m.t === "fatal") w.again = setTimeout(start, 300_000); // perhaps the ban is lifted by then
       else if (m.t === "hello") { me = m.you; ui("presence", { code, role: m.role }); await tell(); }
       else if (m.t === "removed") ui("presence", { code, banned: true });
       else if (m.t === "inside") {
         const people = await readable(room, m.people), seen = new Set([me, ...people.map((p) => p.pid)]), online = (await readable(room, m.online)).filter((p) => !seen.has(p.pid) && seen.add(p.pid));
-        ui("presence", { code, name: await named(room, m.name), icon: await named(room, m.icon), rooms: await places(room, m.rooms), you: me, people, online });
-      }
+        ui("presence", { code, name: await named(room, m.name), icon: await named(room, m.icon), rooms: await places(room, m.rooms), chats: await allNamed(room, m.chats), last: m.last, now: m.now, you: me, people, online });
+      } else if (m.t === "chat") { const v = await message(room, m.at, m); if (v) ui("chat", { code, t: m.t, at: m.at, k: m.k, m: v }); }
+      else if (m.t === "chat-log") ui("chat", { code, t: m.t, at: m.at, before: m.before, more: m.more, first: m.list[0]?.n, list: (await Promise.all(m.list.map((x) => message(room, m.at, x)))).filter(Boolean) });
+      else if (m.t === "chat-gone" || m.t === "chat-no") ui("chat", { code, ...m });
     });
   };
   start();
@@ -265,7 +271,8 @@ const commands = {
   room_say: ({ to, value }) => party(async (r, me) => ({ to, d: await r.seal(`party>${me.id}>${to}`, value) })),
   async room_card({ sharing, kind, dev }) { const r = inside; if (!r) return null; const c = { ...card(r.code), sharing, kind, dev }; if (JSON.stringify(c) !== JSON.stringify(r.shown)) { r.shown = c; r.signal.send({ t: "card", d: await r.room.seal("card", c) }); } return c; },
   room_remove: ({ id, ban, name }) => party(async (r) => ({ t: "kick", id, ban, d: await r.seal("card", { name }) })),
-  room_go: ({ at }) => party(() => ({ t: "go", at })), room_arrange: ({ code, what }) => watches.get(code)?.arrange?.(what),
+  room_go: ({ at }) => party(() => ({ t: "go", at })), room_arrange: ({ code, what }) => watches.get(code)?.arrange?.(what), chat_send: ({ code, ...m }) => watches.get(code)?.write?.(m),
+  open_link({ url }) { if (!/^https?:\/\/[^\s"]{1,2000}$/.test(url)) return; if (native) native.browse(url); else window.open(url, "_blank", "noopener,noreferrer"); },
   async server_face({ code, face }) { const key = hex(16); if (!vault.isFace(face)) throw "bad"; if (!(await vault.putFace(secure.server(code), key, face))) throw "silent"; return key; },
   room_unban: ({ pid }) => party(() => ({ t: "unban", pid })),
   room_mute: ({ id, pid, on, name }) => party(async (r) => ({ t: "mute", id, pid, on, d: await r.seal("card", { name }) })),
@@ -290,8 +297,21 @@ const commands = {
     on ??= !full; full = on; if (native) { await native.fullscreen(on); return on; } const e = document.documentElement; // an iPhone has no such thing: there the page itself is as large as it gets
     try { if (on) await (e.requestFullscreen?.() ?? null); else if (document.fullscreenElement) await document.exitFullscreen(); } catch {} return on;
   },
-  clipboard: ({ text }) => clip(text), came_back: () => ({ died: false }), update_news: async () => { const version = await native?.update().catch(() => null); return version ? { state: "ready", version } : null; }, update_now: () => void native?.browse("https://github.com/ksa402/FunCord/releases/latest/download/FunCord.apk"),
+  clipboard: ({ text }) => clip(text), came_back: () => ({ died: false }), update_news: news, update_now: () => renew(newest), update_later() { localStorage.laterThan = newest; native?.updateStop(); },
+  battery: () => native?.battery(), battery_ask: () => native?.battery("-ask"), battery_maker: () => native?.battery("-maker"),
 };
+
+// ---- The Android app renews itself; whoever says "later" to a version is not asked about it again, and keeps the button ----
+let newest = "", looked = 0;
+async function news() {
+  if (!native) return null; looked = Date.now(); const version = await native.update().catch(() => null); if (!version) return null; newest = version;
+  if (!inside && localStorage.laterThan !== version) setTimeout(() => renew(version).catch(() => {}), 800); return { state: "ready", version };
+}
+async function renew(version) {
+  if (inside) throw "room"; const say = (state, part = 0) => ui("update", { state, version, part }); window.FunCordUpdate = (part) => say(part > 100 ? "installing" : "getting", Math.min(part, 100)); say("getting");
+  try { await native.updateGet(); } catch (why) { if (why === "busy") return; localStorage.laterThan = version; say("ready"); if (why !== "no") throw why; }
+}
+if (native) document.addEventListener("visibilitychange", async () => { if (!document.hidden && !inside && Date.now() - looked > 6 * 3600_000) { const v = await news(); if (v) ui("update", v); } });
 
 // ---- Beginning ----
 async function begin() {

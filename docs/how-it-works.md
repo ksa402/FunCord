@@ -27,6 +27,7 @@ flowchart LR
 | --- | --- | --- |
 | Pictures, sound, camera | No: DTLS-SRTP from computer to computer, also when relayed | No |
 | The server's code, names of people and rooms | No: sealed with a key made from the code | See below |
+| Messages in chats | No: sealed the same way. It knows which account wrote, where and when | Kept until somebody deletes them |
 | Name, picture, saved servers | Stored sealed; the key never reaches it | Stored sealed, but the key is stored too so that signing in is enough to bring everything back. **The owner of the backend could open it** |
 | E-mail address | Never asked for | Never asked for |
 | IP addresses | Seen while connecting, as by any server | The same |

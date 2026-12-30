@@ -850,6 +850,22 @@ fn room_arrange(app: State<App>, code: String, what: Value) {
     }
 }
 
+/// Writes into a chat of a server, also from outside of its rooms.
+#[tauri::command]
+fn chat_send(app: State<App>, code: String, at: String, key: String, text: String) {
+    if let Some(w) = app.watches.lock().unwrap().get(&code) {
+        w.write(at, key, text.chars().take(2000).collect());
+    }
+}
+
+/// An address somebody wrote, in the browser. Nothing but pages of the web.
+#[tauri::command]
+fn open_link(url: String) {
+    if (url.starts_with("https://") || url.starts_with("http://")) && url.len() < 2000 && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') {
+        people::browse(&url);
+    }
+}
+
 /// Keeps a server's picture where its members can find it, and says by which key. An admin then tells the others.
 #[tauri::command]
 async fn server_face(code: String, face: String) -> Reply<String> {
@@ -1288,7 +1304,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, source_picture, host_start, host_stop, host_status, host_kick, view_start,
-            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, server_face, set_speaker, room_rename, watch_rooms,
+            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, chat_send, open_link, server_face, set_speaker, room_rename, watch_rooms,
             room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_zoom, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
             invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now
         ])

@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.6.0
+
+- **Chat.** Every server has chats of its own, for text alone, and every room has one too. Everyone in the server can write in all of them, inside a room or not. Admins add as many as they like. Messages stay for good on your backend, sealed with the server's code, and a dot shows what you have not read.
+- **Every room says how long it has been in use**, from the moment somebody comes in until the last one leaves.
+- **Cameras go up beside the shared screens** from the start. Settings, Voice and camera, puts them below again, and so do the options of one person.
+- **A second device of the same account comes in with its microphone and sound on.** Before, it was silenced at first.
+- **On phones, windows come up from the bottom** or take the whole screen, and the settings have names under their pictures. Holding the microphone or the camera button opens its options; on a computer the right mouse button does.
+- **The Android app updates itself**: it downloads the new version and hands it to Android to install.
+- **Battery**, a new page in the settings of the Android app: it keeps the phone from ending a call in the background, with the steps for Huawei, Honor, Xiaomi, Samsung, Oppo, Realme, OnePlus, Vivo and the rest.
+
+A backend of your own needs the new version for chats and times: deploy it again, see [Your own backend](docs/self-hosting.md).
+
 ## 3.5.1
 
 - **One account on several devices**: a shared screen now shows on all of them at once, in the program, the browser and on Android. Before, the one that came last took the picture away from the others.

@@ -10,7 +10,7 @@ const all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`;
   for (const x of [b, c]) await x.js(joinBy(code));
   const together = (n) => `${all(".person")}.length===${n} && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`; for (const x of [a, b, c]) await x.until(together(3), 40000);
   const inRoom = (name) => `(${all("#roomList li[data-at]")}.find(l=>l.querySelector('b').textContent==='${name}'))`, who = (name) => `[...(${inRoom(name)}?.querySelectorAll('.inside > span:nth-child(2)')||[])].map(e=>e.textContent).sort().join()`;
-  assert.ok(await b.js("document.getElementById('addPlace').hidden")); await a.until("!document.getElementById('addPlace').hidden");
+  assert.ok(await b.js("!document.getElementById('addPlace')")); await a.until("!!document.getElementById('addPlace')");
   await a.click("addPlace"); await a.js("document.getElementById('renameName').value='ألعاب';document.getElementById('renameForm').requestSubmit()"); for (const x of [a, b, c]) await x.until(`!!${inRoom("ألعاب")}`); console.log("ok an admin adds a room, and all see it");
   // The real mouse, in a page that is out of sight
   const drag = (x, from, to) => x.js(`(()=>{const f=${from},t=${to},m=(e,type,r)=>e.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,buttons:1,clientX:r.left+r.width/2,clientY:r.top+12})),A=f.getBoundingClientRect(),B=t.getBoundingClientRect();m(f,'pointerdown',A);m(window,'pointermove',B);m(window,'pointerup',B)})()`);

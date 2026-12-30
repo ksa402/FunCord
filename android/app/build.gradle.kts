@@ -3,7 +3,8 @@ import groovy.json.JsonSlurper
 plugins { id("com.android.application") version "8.13.1"; id("org.jetbrains.kotlin.android") version "2.1.20" }
 
 val root = rootDir.parentFile
-val program = (JsonSlurper().parse(File(root, "native/tauri.conf.json")) as Map<*, *>)["version"] as String
+// -Pas=9.9.9: pretends to be another version, to try the updating.
+val program = providers.gradleProperty("as").orNull ?: (JsonSlurper().parse(File(root, "native/tauri.conf.json")) as Map<*, *>)["version"] as String
 val page = layout.buildDirectory.dir("page")
 // The page is the very same as on Windows and on the site. -Pserver=address builds in the backend of one group of friends.
 val makePage by tasks.registering(Exec::class) {

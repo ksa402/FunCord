@@ -112,11 +112,20 @@ for (const id of ["langChoice", "helloLang", "firstLang"]) choice(id, [["ar", "Ø
 choice("themeChoice", [["dark", "dark", "#16171b", "#1f2126"], ["black", "black", "#000", "#17181b"], ["light", "light", "#dfe2e9", "#fff"]], () => document.documentElement.dataset.theme, (v) => { document.documentElement.dataset.theme = v; invoke("set_theme", { theme: v }); },
   (o) => { const i = document.createElement("i"); i.style.setProperty("--a", o[2]); i.style.setProperty("--b", o[3]); return [i, T(o[1])]; });
 choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); once = null; room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
+choice("camsChoice", [["", "camsUp"], ["below", "camsDown"]], () => stored("camPlace"), (v) => { stored("camPlace", v); room.camsChanged(); });
 choice("pingChoice", [["", "pAll"], ["mine", "pMine"], ["none", "pNone"]], () => stored("ping"), (v) => { stored("ping", v); room.pingChanged(); });
 function openSettings(tab) {
-  for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab;
+  for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab; if (tab === "battery") battery();
   if (tab === "voice") room.devices(); if (!$("settings").open) $("settings").showModal();
 }
+// What may end a call on a phone while another app is open: Android's battery saver, and the maker's own.
+const MAKERS = [["batHuawei", /huawei|honor/], ["batXiaomi", /xiaomi|redmi|poco/], ["batSamsung", /samsung/], ["batOppo", /oppo|realme|oneplus/], ["batVivo", /vivo|iqoo/]];
+async function battery(state = invoke("battery")) {
+  const v = await Promise.resolve(state).catch(() => null); if (!v) return;
+  $("batteryState").textContent = T(v.free ? "batFree" : "batNotFree"); $("batteryState").className = v.free ? "good" : "bad"; $("batteryAsk").hidden = v.free; $("batterySaver").hidden = !v.saver;
+  $("batterySteps").replaceChildren(...T(MAKERS.find(([, m]) => m.test(v.maker))?.[0] || "batOther").split("|").map((s) => el("li", s)));
+}
+$("batteryAsk").onclick = () => battery(invoke("battery_ask")); $("batteryMaker").onclick = () => invoke("battery_maker"); document.addEventListener("visibilitychange", () => { if (!document.hidden && $("settings").open && !document.querySelector("[data-pane=battery]").hidden) battery(); });
 for (const b of all("#tabs button")) b.onclick = () => openSettings(b.dataset.tab);
 $("settingsButton").onclick = () => openSettings("look"); $("meButton").onclick = () => openSettings("profile");
 $("directButton").onclick = () => { $("settings").close(); if (!room.inside()) show("direct"); else toast(T("keyRoom")); }; $("directBack").onclick = () => show("home");
@@ -321,11 +330,11 @@ function updateNews({ state, version, part }) {
     if (!$("updateBox").open && !updateNews.later) $("updateBox").showModal(); return;
   }
   $("updateBox").close(); if (state === "ready") fresh = version;
-  $("updateButton").hidden = !fresh; $("updateButton").textContent = T("upButton", fresh);
+  for (const b of all("#updateButton,#updateCard")) { b.hidden = !fresh; b.replaceChildren(icon("download"), el("span", T("upButton", fresh))); }
 }
 $("updateBox").oncancel = (e) => e.preventDefault();
 $("updateLater").onclick = () => { updateNews.later = true; $("updateBox").close(); invoke("update_later"); };
-$("updateButton").onclick = async () => { $("updateButton").disabled = true; try { await invoke("update_now"); } catch (e) { toast(T(e === "room" ? "upRoom" : "upFailed")); } $("updateButton").disabled = false; };
+for (const b of all("#updateButton,#updateCard")) b.onclick = async () => { updateNews.later = false; b.disabled = true; try { await invoke("update_now"); } catch (e) { toast(T({ room: "upRoom", blocked: "upBlocked" }[e] || "upFailed")); } b.disabled = false; };
 
 // ---- Events from the engine ----
 const ended = (message) => { room.shareEnded(message); stopShare(message); };
@@ -333,6 +342,7 @@ const events = {
   room: (v) => room.heard(v),
   presence: (v) => room.presence(v),
   tile: (v) => room.tileEvent(v),
+  chat: (v) => room.chat(v),
   update: updateNews,
   account: () => renderHome(),
   people: (v) => friends.hear(v),
@@ -358,7 +368,8 @@ const events = {
 };
 await window.__TAURI__.event.listen("ui", ({ payload }) => events[payload.e]?.(payload.v));
 await invoke("set_lang", { lang }); // whatever opens outside this page (the guide, signing in) speaks the language seen here, also when nobody chose one
-await renderHome(); { const news = await invoke("update_news"); if (news) updateNews(news); } friends.hear(await invoke("people_now")); if (!enterHello()) show("home"); room.renderRooms(); friends.look();
+await renderHome(); invoke("update_news").then((news) => { if (news) updateNews(news); }); // not waited for: a phone asks GitHub first
+ friends.hear(await invoke("people_now")); if (!enterHello()) show("home"); room.renderRooms(); friends.look();
 await invoke("watch_rooms");
 const back = await invoke("came_back");
 if (back.died) { toast(T("pageDied")); if (back.room) room.go(back.room, undefined, stored("at:" + back.room)); }

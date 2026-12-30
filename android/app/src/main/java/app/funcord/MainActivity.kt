@@ -23,9 +23,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.*
 import androidx.webkit.*
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.concurrent.thread
 
 /**
  * The window: the same page as on Windows and on the site, from inside the app. What a page cannot do on a phone is
@@ -45,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(RequestMultiplePermissions()) { granted?.also { granted = null }?.invoke() }
     private var chosen: ((Intent?) -> Unit)? = null
     private val screen = registerForActivityResult(StartActivityForResult()) { r -> chosen?.also { chosen = null }?.invoke(r.data?.takeIf { r.resultCode == Activity.RESULT_OK }) }
+    private var settled: (() -> Unit)? = null
+    private val settings = registerForActivityResult(StartActivityForResult()) { settled?.also { settled = null }?.invoke() }
+    private lateinit var update: Update
     private var picture: ValueCallback<Array<Uri>>? = null
     private val pick = registerForActivityResult(GetContent()) { uri -> picture?.onReceiveValue(uri?.let { arrayOf(it) } ?: emptyArray()); picture = null }
 
@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
             v.setPadding(i.left, i.top, i.right, i.bottom); WindowInsetsCompat.CONSUMED
         }
         onBackPressedDispatcher.addCallback(this) { web.evaluateJavascript("window.FunCordKeyBack?.()") { if (it != "true") moveTaskToBack(true) } }
+        update = Update(this) { part -> runOnUiThread { tell(JSONObject().put("e", "update-part").put("part", part)) } }
         CallService.asked = { what -> runOnUiThread { tell(JSONObject().put("e", what)) } }
         build()
     }
@@ -100,13 +101,21 @@ class MainActivity : ComponentActivity() {
             "browse" -> answer(browse(Uri.parse(m.getString("url"))))
             "full" -> { fullscreen(m.getBoolean("on")); answer(m.getBoolean("on")) }
             "look" -> { look(m.getString("color"), m.getBoolean("light")); answer(null) }
-            "update" -> newer(answer)
+            "update" -> update.newer(m, answer)
+            "update-get" -> update.allowed({ page, then -> if (!visit(page, then)) then() }) { ok -> if (ok) update.get(m, answer, fail) else fail("blocked") }
+            "update-stop" -> { update.stop(); answer(null) }
+            "battery" -> answer(Battery.now(this))
+            "battery-ask" -> if (!visit(Battery.ask(this)) { answer(Battery.now(this)) }) fail("no")
+            "battery-maker" -> answer(Battery.pages(this).any { runCatching { startActivity(it) }.isSuccess })
             "share" -> begin(m, answer, fail)
             "share-stop" -> { endShare(); answer(null) }
             else -> share?.heard(m, answer, fail) ?: fail("not sharing")
         }
     }
     private fun browse(url: Uri): Boolean = (url.scheme == "https" || (BuildConfig.TESTING && url.host == "127.0.0.1")).let { ok -> ok && runCatching { startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)) }.isSuccess }
+
+    /** Opens a page of the phone's settings, and goes on when the person comes back. */
+    private fun visit(page: Intent, then: () -> Unit): Boolean { settled = then; return runCatching { settings.launch(page) }.onFailure { settled = null }.isSuccess }
 
     private fun may(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
     private fun ask(list: List<String>, then: () -> Unit) { val need = list.filterNot(::may); if (need.isEmpty() || granted != null) return then(); granted = then; permissions.launch(need.toTypedArray()) }
@@ -140,23 +149,14 @@ class MainActivity : ComponentActivity() {
     }
     private fun look(color: String, light: Boolean) { tint = Color.parseColor(color); if (!full) frame.setBackgroundColor(tint); WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light } }
 
-    /** The version on GitHub, when it is newer than this one. */
-    private fun newer(answer: (Any?) -> Unit) = thread {
-        answer(runCatching {
-            val c = URL("$HOME/releases/latest/download/latest.json").openConnection() as HttpURLConnection; c.connectTimeout = 8000; c.readTimeout = 8000
-            val v = JSONObject(c.inputStream.bufferedReader().use { it.readText().take(100_000) }).getString("version"); val key = { t: String -> t.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c } }
-            v.takeIf { key(v) > key(BuildConfig.VERSION_NAME) }
-        }.getOrNull())
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); val u = intent.data ?: return
         if (u.scheme == "funcord" && u.host == "signed-in") tell(JSONObject().put("e", "signed-in").put("ticket", u.getQueryParameter("ticket")).put("state", u.getQueryParameter("state")))
     }
     // Behind another app and in no room: the page rests, and uses no battery.
-    override fun onStop() { super.onStop(); if (!inRoom && chosen == null) web.onPause() }
+    override fun onStop() { super.onStop(); if (!inRoom && chosen == null && settled == null && !update.busy) web.onPause() }
     override fun onStart() { super.onStart(); web.onResume() }
-    override fun onDestroy() { CallService.asked = {}; inRoom = false; endShare(); service(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { update.close(); CallService.asked = {}; inRoom = false; endShare(); service(); web.destroy(); super.onDestroy() }
 
     companion object { const val HOST = WebViewAssetLoader.DEFAULT_DOMAIN; const val TAG = "FunCord"; const val HOME = "https://github.com/ksa402/FunCord" }
 }
