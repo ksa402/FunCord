@@ -23,7 +23,9 @@ export async function line(sound, track, volume, watch) {
     await ready.get(sound); const bytes = w.clean ? await engineBytes() : null; if (sound.state === "closed") return null;
     work = new AudioWorkletNode(sound, "funcord-voice", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit", processorOptions: { limit: w.limit, clean: w.clean, engine: bytes, watch: !!watch } });
     work.port.onmessage = ({ data }) => { if (data.failed) console.warn("voice", data.failed); watch?.(data); };
-  } catch (e) { console.warn("voice", e); if (sound.state === "closed") return null; } // an old browser: the voice goes out without it
+  } catch (e) { // the room was left meanwhile; or an old browser: the voice goes out without it
+    ready.delete(sound); await new Promise((r) => setTimeout(r, 50)); if (sound.state === "closed") return null; console.warn("voice", e);
+  }
   const source = sound.createMediaStreamSource(new MediaStream([track])), gain = sound.createGain(), end = sound.createMediaStreamDestination(); gain.gain.value = volume / 100;
   const parts = [source, ...(work ? [work] : []), gain, ...(COLOURS[w.colour] || []).map((c) => {
     if (c === "even") return new DynamicsCompressorNode(sound, { threshold: -26, ratio: 3.5, knee: 12, attack: 0.004, release: 0.18 });
