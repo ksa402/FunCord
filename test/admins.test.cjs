@@ -35,4 +35,4 @@ const names = (l) => l.map((x) => x.d).sort().join();
   const D = person("dana"), d = open("peek", D); await d.last((m) => m.t === "hello"); d.say({ t: "admin", pid: cw.you, on: true, d: "x" }); back.say({ t: "admin", pid: "0".repeat(32), on: true, d: "nobody" }); back.say({ t: "admin", pid: d.seen.find((m) => m.t === "hello").you, on: true, d: "dana" });
   assert.deepEqual((await back.last((m) => m.t === "roles" && m.admins.length)).admins.map((x) => x.d), ["dana"]); await d.last((m) => m.t === "hello" && m.role === "admin"); console.log("ok one who is only online is made an admin, a stranger to the server is not");
   assert.equal(await open("peek", null).closed, 4003); process.exit(0);
-})().catch((e) => { console.error("FAIL", e.message); process.exit(1); });
+})().catch((e) => { console.error("FAIL", e.message, String(e.stack).split("\n").filter((l) => l.includes(".test.cjs")).join(" ")); process.exit(1); });
