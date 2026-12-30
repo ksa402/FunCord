@@ -13,7 +13,7 @@ let settings, sharing = false, watching = null, timer = null;
 for (const e of all("[data-i]")) e.prepend(icon(e.dataset.i));
 say();
 
-let invited = ""; // the room of the invitation that brought this person here
+let invited = window.FUNCORD_INVITED || ""; // the room of the invitation that brought this person here
 function show(id) {
   if (id === "home" && invited) { const code = invited; invited = ""; setTimeout(() => room.go(code)); }
   for (const v of ["hello", "home", "room", "direct", "host", "watch"]) $(v).hidden = v !== id;
@@ -66,7 +66,7 @@ function item(title, detail, buttons) {
 
 // ---- Who one is: name, picture, account ----
 let newFace = null; // chosen before there is a name
-for (const b of all(".facePick")) b.onclick = () => $("faceFile").click(); $("faceChange").onclick = () => $("faceFile").click();
+for (const b of all(".facePick:not(#iconPick)")) b.onclick = () => $("faceFile").click(); $("faceChange").onclick = () => $("faceFile").click();
 $("faceFile").onchange = async () => {
   const f = $("faceFile").files[0]; $("faceFile").value = ""; if (!f) return;
   let face; try { face = await small(f); } catch { return toast(T("badFace")); }
@@ -111,7 +111,7 @@ async function setLang(to) { speak(to); await invoke("set_lang", { lang: to }); 
 for (const id of ["langChoice", "helloLang", "firstLang"]) choice(id, [["ar", "العربية"], ["en", "English"]], () => lang, setLang, (o) => [o[1]]);
 choice("themeChoice", [["dark", "dark", "#16171b", "#1f2126"], ["black", "black", "#000", "#17181b"], ["light", "light", "#dfe2e9", "#fff"]], () => document.documentElement.dataset.theme, (v) => { document.documentElement.dataset.theme = v; invoke("set_theme", { theme: v }); },
   (o) => { const i = document.createElement("i"); i.style.setProperty("--a", o[2]); i.style.setProperty("--b", o[3]); return [i, T(o[1])]; });
-choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
+choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); once = null; room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
 choice("pingChoice", [["", "pAll"], ["mine", "pMine"], ["none", "pNone"]], () => stored("ping"), (v) => { stored("ping", v); room.pingChanged(); });
 choice("dockChoice", [["", "dAuto"], ["always", "dAlways"]], () => stored("dock"), (v) => { stored("dock", v); room.floating(); });
 function openSettings(tab) {
@@ -162,10 +162,10 @@ $("withAudio").onchange = () => { $("noVoice").disabled = !$("withAudio").checke
 $("cancelPick").onclick = () => $("picker").close();
 $("goShare").onclick = async () => {
   $("goShare").disabled = true; $("goShare").textContent = T("opening");
-  try { await engine("host_start", { source: picked.id, quality: $("quality").value, audio: $("withAudio").checked, noVoice: $("noVoice").checked, room: inRoom }); }
+  let code; try { code = await engine("host_start", { source: picked.id, quality: $("quality").value, audio: $("withAudio").checked, noVoice: $("noVoice").checked, room: inRoom, second: inRoom ? room.shareName() : "" }); }
   catch (e) { console.warn(e); $("goShare").disabled = false; $("goShare").textContent = T("shareIt", picked.label); return toast(T("pickFail")); }
   $("picker").close(); settings = await invoke("state");
-  if (inRoom) return started(picked.label);
+  if (inRoom) return started(picked.label, code);
   $("preview").src = picked.image || ""; sharing = true; last.clear();
   show("host"); renderViewers(); clearInterval(timer); timer = setInterval(renderViewers, 1000);
 };
@@ -225,7 +225,7 @@ addEventListener("resize", () => watching && layout());
 async function startWatch(input) {
   const code = format(input);
   $("hostName").textContent = settings.friends.find((f) => f.code === code)?.name || "";
-  watching = code; showMode(); show("watch"); setState("connecting");
+  watching = code; once = null; showMode(); show("watch"); setState("connecting");
   try { await engine("view_start", { code, fast: fast() }); }
   catch (e) { return stopWatch(T({ code: "codeShort", own: "codeOwn" }[e] || "sHere"), "direct"); }
   let old = null, slowAt = 0, slowTime = performance.now();
@@ -337,6 +337,7 @@ const events = {
   "video-dblclick": (key) => { if (key) room.doubled(key); else if (!room.inside()) toggleFull(); },
 };
 await window.__TAURI__.event.listen("ui", ({ payload }) => events[payload.e]?.(payload.v));
+await invoke("set_lang", { lang }); // whatever opens outside this page (the guide, signing in) speaks the language seen here, also when nobody chose one
 await renderHome(); { const news = await invoke("update_news"); if (news) updateNews(news); } friends.hear(await invoke("people_now")); if (!enterHello()) show("home"); room.renderRooms(); friends.look();
 await invoke("watch_rooms");
 const back = await invoke("came_back");

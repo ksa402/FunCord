@@ -154,7 +154,8 @@ impl Watch {
     pub fn rename(&self, card: Value) {
         let _ = self.name.send(Ask::Show(card));
     }
-    /// What an admin does with the rooms of a server: "move" somebody, "room-add", "room-name", "room-drop".
+    /// What an admin does with the rooms of a server: "move" somebody, "room-add", "room-name", "room-drop",
+    /// "room-order", and "icon": the key of the server's picture, sent as its `name`.
     /// The server decides whether this person may.
     pub fn arrange(&self, what: Value) {
         let _ = self.name.send(Ask::Arrange(what));
@@ -198,7 +199,7 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                         let mut seen: Vec<Value> = people.iter().map(|p| p["pid"].clone()).chain([me.clone()]).collect();
                         let mut online = readable(&room, &m["online"]);
                         online.retain(|p| !seen.contains(&p["pid"]) && { seen.push(p["pid"].clone()); true });
-                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "rooms": places(&room, &m["rooms"]), "you": me, "people": people, "online": online }));
+                        ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "icon": room_name(&room, &m["icon"]), "rooms": places(&room, &m["rooms"]), "you": me, "people": people, "online": online }));
                     }
                     Some(Incoming::Message(m)) if m["t"] == "removed" => ui("presence", json!({ "code": code, "banned": true })),
                     Some(Incoming::Message(_)) => {}

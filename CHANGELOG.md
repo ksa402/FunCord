@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.5.0
+
+FunCord on phones and in the browser.
+
+- **A site** on every backend: open its address on an iPhone, Linux, a Mac or anything with a browser, sign in or join by an invitation, and talk, watch and share with people on the Windows program. On a phone it can be added to the home screen.
+- **An Android app** (`FunCord.apk`): the same look, sharing the phone's screen and its sound, and staying in the room while another app is open.
+- **One account on several devices at once**, in the same room or in different ones. Everyone sees which device is which; the second one in a room starts silent so that nothing echoes.
+- **A backend with one press**: Deploy to Cloudflare, without a command line.
+- The share window fits every window size. Names of windows are no longer cut off, and the list scrolls while the options and buttons stay in place.
+- The owner makes anyone in the server an admin from "Manage server", also people in another room or only online.
+- Admins give the server a picture, change it or remove it. It is sealed like everything else.
+- Admins drag the rooms of a server into the order they like.
+- People are carried to another room by their picture too, not only by their name.
+- The names of the server and the room no longer run into each other in the title.
+- "Higher quality" chosen for one screen lasts until you leave the server; then the choice in the settings counts again (less delay, unless you change it).
+- Deafen closes the microphone too, and the next press brings both back as they were.
+- The camera shows at once that it is opening, can be called off, and never starts with an old frozen picture.
+- An update found while the program is open is put in place quietly when you close it.
+- "How do I set up a backend" opens the guide in the language the program is shown in.
+
 ## 3.4.0
 
 The first public release.

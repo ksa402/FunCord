@@ -8,6 +8,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+/// Where an installer that runs after the program lies, and is cleared away the next time.
+const LEFT: &str = "funcord-update-";
+
 #[derive(Default)]
 pub struct Updates {
     /// Downloaded, checked, and waiting for a moment when nobody is in a room.
@@ -27,6 +30,11 @@ fn say(app: &AppHandle, state: &str, version: &str, part: u32) {
 
 /// Looks when the program opens, and now and then while it stays open.
 pub async fn keep(app: AppHandle) {
+    for old in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        if old.file_name().to_string_lossy().starts_with(LEFT) {
+            let _ = std::fs::remove_dir_all(old.path());
+        }
+    }
     let mut opening = true;
     loop {
         if app.state::<Updates>().ready.lock().unwrap().is_none() {
@@ -84,6 +92,7 @@ async fn fetch(app: &AppHandle, opening: bool) -> tauri_plugin_updater::Result<(
             return Ok(());
         }
     }
+    log::line("update: in place when the program is closed");
     say(app, "ready", &version, 100);
     Ok(())
 }
@@ -107,6 +116,29 @@ fn install(app: &AppHandle) -> bool {
         return false;
     }
     true
+}
+
+/// The program was closed while a new version waits: it is put in place without a word, and is there the next time.
+/// If that goes wrong, opening the program tries again in the usual way.
+pub fn at_the_end(app: &AppHandle) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    let Some((update, bytes)) = app.state::<Updates>().ready.lock().unwrap().take() else { return };
+    if unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0 {
+        return; // Windows is going down and would cut it off in the middle
+    }
+    let run = || -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("{LEFT}{}", &funcord_core::secure::random_hex()[..32]));
+        std::fs::create_dir(&dir)?; // a new one, so nobody else's file is run
+        let file = dir.join("setup.exe");
+        std::fs::write(&file, &bytes)?; // its signature was checked when it was downloaded
+        const APART: u32 = 0x0000_0008 | 0x0000_0200; // DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP
+        std::process::Command::new(file).args(["/S", "/UPDATE"]).creation_flags(APART).spawn().map(drop)
+    };
+    match run() {
+        Ok(()) => log::line(&format!("update: {} goes in while closed", update.version)),
+        Err(e) => log::line(&format!("update: {e}")),
+    }
 }
 
 #[tauri::command]

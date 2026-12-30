@@ -37,3 +37,13 @@ native/vendor/str0m/ssl-gen.sh
 native/vendor/str0m/ssl-req.conf
 native/vendor/str0m/README.tpl
 native/vendor/str0m/.taplo.toml
+
+# The site, put together by scripts/site.mjs
+/server/site/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks

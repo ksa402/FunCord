@@ -619,8 +619,8 @@ fn list_sources() -> Vec<Value> {
 }
 
 #[tauri::command(async)]
-fn host_start(app: State<App>, source: String, quality: String, audio: bool, no_voice: bool, room: bool) -> Reply<()> {
-    let how = How { quality, audio, no_voice, room };
+fn host_start(app: State<App>, source: String, quality: String, audio: bool, no_voice: bool, room: bool, second: String) -> Reply<String> {
+    let how = How { quality, audio, no_voice, room, second };
     #[cfg(feature = "testing")]
     let source = std::env::var("FUNCORD_SOURCE").unwrap_or(source);
     let _runtime = tauri::async_runtime::handle().inner().enter();
@@ -641,9 +641,11 @@ struct How {
     audio: bool,
     no_voice: bool,
     room: bool,
+    /// Set when the same account shares from another device too: this one then needs a name of its own.
+    second: String,
 }
 
-fn start(app: State<App>, source: Source, how: How) -> Reply<()> {
+fn start(app: State<App>, source: Source, how: How) -> Reply<String> {
     let (max_size, fps) = match how.quality.as_str() {
         "native120" => ((3840, 2160), 120),
         "1440p60" => ((2560, 1440), 60),
@@ -659,9 +661,10 @@ fn start(app: State<App>, source: Source, how: How) -> Reply<()> {
     let mut server = secure::server(&secure::on_server(&s.code, &s.server));
     if how.room {
         let code = app.room.lock().unwrap().as_ref().ok_or("no room")?.code.clone();
-        (s.code, s.token) = secure::share_code(&s.device, &secure::Room::party(&code));
+        (s.code, s.token) = secure::share_code(&format!("{}{}", s.device, how.second), &secure::Room::party(&code));
         server = secure::server(&code);
     }
+    let shared = s.code.clone();
     let options = host::Options {
         signal_url: server,
         code: s.code,
@@ -679,7 +682,7 @@ fn start(app: State<App>, source: Source, how: How) -> Reply<()> {
         log::line(&format!("sharing did not start: {e:#}"));
         format!("{e:#}")
     })?);
-    Ok(())
+    Ok(shared)
 }
 
 #[tauri::command(async)]
@@ -808,12 +811,13 @@ fn room_say(app: State<App>, to: String, value: Value) {
 
 /// What those who have this room saved see of this person while inside. Returns it, for the members to hear.
 #[tauri::command]
-fn room_card(app: State<App>, sharing: bool) -> Value {
+fn room_card(app: State<App>, sharing: bool, kind: String, dev: String) -> Value {
     let s = app.settings.lock().unwrap().clone();
     let room = app.room.lock().unwrap();
     let Some(r) = room.as_ref() else { return Value::Null };
     let mut c = card(&s, &r.code);
     c["sharing"] = sharing.into();
+    (c["kind"], c["dev"]) = (kind.into(), dev.into());
     r.party.show(c.clone());
     c
 }
@@ -839,6 +843,16 @@ fn room_arrange(app: State<App>, code: String, what: Value) {
     if let Some(w) = app.watches.lock().unwrap().get(&code) {
         w.arrange(what);
     }
+}
+
+/// Keeps a server's picture where its members can find it, and says by which key. An admin then tells the others.
+#[tauri::command]
+async fn server_face(code: String, face: String) -> Reply<String> {
+    if !vault::is_face(&face) {
+        return Err("bad".into());
+    }
+    let key = secure::random_hex()[..32].to_string();
+    if vault::put_face(&secure::server(&code), &key, &face).await { Ok(key) } else { Err("silent".into()) }
 }
 
 /// Where the shared screens are heard: a speaker by its Windows name, or empty for the default one.
@@ -873,6 +887,12 @@ fn room_admin(app: State<App>, id: Option<String>, pid: Option<String>, on: bool
     if let Some(r) = app.room.lock().unwrap().as_ref() {
         r.party.admin(id.as_deref(), pid.as_deref(), on, &name);
     }
+}
+
+/// How long the camera took to open, for the report.
+#[tauri::command]
+fn camera_took(ms: u32) {
+    log::line(&format!("camera: opened in {ms} ms"));
 }
 
 /// Asked for once the page listens.
@@ -1249,12 +1269,13 @@ fn main() {
                         let _ = closing.join();
                     }
                 }
+                update::at_the_end(window.app_handle());
             }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, host_start, host_stop, host_status, host_kick, view_start,
-            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, room_go, room_arrange, set_speaker, room_rename, watch_rooms,
+            view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, server_face, set_speaker, room_rename, watch_rooms,
             room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
             invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now
         ])

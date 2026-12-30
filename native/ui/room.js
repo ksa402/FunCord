@@ -3,7 +3,7 @@
 // which keeps the delay as short as the network allows.
 import { t as T, called, lang } from "./i18n.js";
 import { icon } from "./icons.js";
-import { avatar, dress } from "./faces.js";
+import { avatar, dress, remember, small } from "./faces.js";
 export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure }) {
   const STUN = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   const SHARE = { connecting: "sConnecting", waiting: "sWaiting", asking: "sAsking", reconnecting: "sReconnecting", blocked: "sBlocked" };
@@ -15,14 +15,25 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   const stored = (key, value) => value === undefined ? localStorage.getItem(key) || "" : localStorage.setItem(key, value);
 
   // What was set for a person stays set the next time they come to this room.
-  const usual = { voice: 100, mute: false, share: 100, shareMute: false, fast: null };
-  const prefs = (who) => { try { return { ...usual, ...JSON.parse(stored("p:" + who) || "{}") }; } catch { return { ...usual }; } };
+  const usual = { voice: 100, mute: false, share: 100, shareMute: false };
+  const prefs = (who) => { try { const { fast, ...kept } = JSON.parse(stored("p:" + who) || "{}"); return { ...usual, ...kept }; } catch { return { ...usual }; } };
   function setPref(m, change) {
     Object.assign(m.prefs, change); if (m.who) stored("p:" + m.who, JSON.stringify(m.prefs));
     heardAt(m); if (menu.m === m) renderMenu();
   }
+  // One account may be in a room from several devices. One does not hear oneself from the other one.
+  const own = (m) => m !== me && !!m.who && m.who === me?.who;
+  const quiet = (m) => m.prefs.mute || silenced(m) || own(m);
+  const sameAs = (m) => (m.who || m.pid ? [me, ...members.values()].filter((o) => (m.who && o?.who === m.who) || (m.pid && o?.pid === m.pid)).length : 0);
+  const KINDS = { pc: "computer", web: "globe", phone: "phone" }, kindOf = () => (document.body.classList.contains("app") || (document.body.classList.contains("web") && matchMedia("(pointer: coarse)").matches) ? "phone" : document.body.classList.contains("web") ? "web" : "pc");
+  const where = (kind) => { const i = make("span", { className: "where", title: T("from_" + kind) }, icon(KINDS[kind])); i.setAttribute("aria-label", T("from_" + kind)); return i; };
+  // A mark of this device for this server only, so nobody can follow it from one server to another.
+  async function deviceMark(code) {
+    let d = stored("device"); if (!d) stored("device", d = crypto.randomUUID());
+    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(d + code)))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
   function heardAt(m) {
-    if (m.gain) m.gain.gain.setTargetAtTime(m.prefs.mute || silenced(m) ? 0 : m.prefs.voice / 100, sound.currentTime, 0.02);
+    if (m.gain) m.gain.gain.setTargetAtTime(quiet(m) ? 0 : m.prefs.voice / 100, sound.currentTime, 0.02);
     const t = tiles.get("share" + m.id);
     if (t) { invoke("tile_volume", { id: t.number, value: shareLevel(m) }); invoke("tile_mode", { id: t.number, fast: quick(m) }); }
   }
@@ -31,7 +42,13 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   const volumeOf = (key) => { const v = stored(key); return v === "" ? 100 : Math.max(0, Math.min(200, +v || 0)); };
   const shareLevel = (m) => (m.prefs.shareMute || silenced(m) || me?.deaf ? 0 : Math.round(Math.min(200, (m.prefs.share * volumeOf("outVolume")) / 100)));
   function loudness() { if (!out) return; out.gain.setTargetAtTime(me?.deaf ? 0 : volumeOf("outVolume") / 100, sound.currentTime, 0.02); for (const m of members.values()) heardAt(m); }
-  function deafen() { if (!me) return; me.deaf = !me.deaf; loudness(); changed(); if (me.deaf) toast(T("deafenedYou")); if (menu.m?.panel) renderMenu(true); }
+  // One press closes ears and microphone together; the next brings both back as they were.
+  async function deafen() {
+    if (!me) return; me.deaf = !me.deaf; loudness();
+    if (me.deaf) { me.micWas = me.mic; me.mic = false; if (mic) mic.enabled = false; changed(); toast(T("deafenedYou")); }
+    else { const back = me.micWas && !me.mic && !silenced(me); me.micWas = false; if (back) await $("micButton").onclick(); else changed(); }
+    if (menu.m?.panel) renderMenu(true);
+  }
   // The page and the engine each play a part of the sound, so both are told which speaker.
   async function speaker() {
     const id = stored("speaker"), found = id && (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.deviceId === id);
@@ -47,15 +64,18 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     }
     boost.gain.gain.value = v / 100;
   }
-  const quick = (m) => m.prefs.fast ?? stored("watchMode") !== "sharp"; // less delay, unless one asked for quality
+  // Less delay, unless the settings say quality for all. For one person it is changed only until one leaves the server.
+  const quick = (m) => me?.modes.get(m.who || m.id) ?? stored("watchMode") !== "sharp";
+  function setMode(m, fast) { me.modes.set(m.who || m.id, fast); setPref(m, {}); }
   // Closing a screen lasts for this stay only: every visit starts with all of them. Nothing closed is downloaded.
   const closed = new Set();
-  function setClosed(m, yes) { if (yes) closed.add(m.who); else closed.delete(m.who); syncTiles(); }
+  const place = (m) => m.who + m.dev; // the same after a new connection
+  function setClosed(m, yes) { if (yes) closed.add(place(m)); else closed.delete(place(m)); syncTiles(); }
 
   // ---- Saved rooms: who is inside each, seen without entering ----
   const outside = new Map(); // by code: { people, online, banned }
   let chosen = null, drawn = "";
-  function presence({ code, ...v }) { const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); named(code, v.name); renderRooms(); }
+  function presence({ code, ...v }) { const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); if (typeof v.icon === "string") stored("icon:" + code, v.icon); named(code, v.name); renderRooms(); }
   // A server holds one or more rooms. The first has no name of its own until an admin gives it one.
   const placesOf = (code) => { const live = (code === me?.code && me.rooms) || outside.get(code)?.rooms; if (live) return live; try { const l = JSON.parse(stored("rooms:" + code)); if (l.length) return l; } catch {} return [{ id: "main", name: "" }]; };
   const placeName = (r) => r?.name || T("mainRoom");
@@ -63,10 +83,16 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Who is in one room. One's own room is known first hand, the others from outside.
   function peopleAt(code, at) {
     if (here(code, at)) return [me, ...members.values()];
-    const first = placesOf(code)[0].id; return (outside.get(code)?.people || []).filter((p) => (p.at || first) === at && !(code === me?.code && p.pid === me.pid));
+    const first = placesOf(code)[0].id; return (outside.get(code)?.people || []).filter((p) => (p.at || first) === at && !(code === me?.code && p.pid === me.pid && (!p.dev || p.dev === me.dev)));
   }
   const mayArrange = (code) => !!outside.get(code)?.role || (code === me?.code && !!rank(me.pid));
   const arrange = (code, what) => invoke("room_arrange", { code, what });
+  // The server's own picture, set by an admin for everyone. Known from last time until the server answers.
+  const iconOf = (code) => { const k = stored("icon:" + code); return /^[0-9a-f]{32}$/.test(k) ? k : ""; };
+  async function setIcon(code, face) { try { const key = face ? await invoke("server_face", { code, face }) : ""; if (key) remember(key, face); await arrange(code, { t: "icon", name: key }); } catch { toast(T("iconFailed")); } }
+  let iconFor = ""; const pickIcon = (code) => { iconFor = code; $("iconFile").click(); };
+  $("iconFile").onchange = async () => { const f = $("iconFile").files[0], code = iconFor; $("iconFile").value = ""; if (!f) return; let face; try { face = await small(f); } catch { return toast(T("badFace")); } setIcon(code, face); };
+  $("iconPick").onclick = $("iconChange").onclick = () => me && pickIcon(me.code); $("iconDrop").onclick = () => me && setIcon(me.code, "");
   // The room one was in last, or the one where most people are.
   function bestPlace(code) { const all = placesOf(code), n = (r) => peopleAt(code, r.id).length, full = [...all].sort((a, b) => n(b) - n(a))[0]; return n(full) ? full : all.find((r) => r.id === stored("at:" + code)) || all[0]; }
   // The room's name as an admin set it. What one calls it for oneself stays, until it is changed for everyone again.
@@ -75,45 +101,47 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (me?.code === code) { me.room = name; titled(); }
     await invoke("room_rename", { code, name }); await home();
   }
+  const headsOf = (list) => new Set(list.map((p) => p.pid || p)).size; // people, not devices
   const insideOf = (code) => placesOf(code).flatMap((r) => peopleAt(code, r.id));
-  const stateOf = (code) => { const o = outside.get(code), n = insideOf(code).length; return o?.banned ? T("bannedHere") : !o?.people && code !== me?.code ? T("looking") : n ? T("inside", n) : T("nobody"); };
+  const stateOf = (code) => { const o = outside.get(code), n = headsOf(insideOf(code)); return o?.banned ? T("bannedHere") : !o?.people && code !== me?.code ? T("looking") : n ? T("inside", n) : T("nobody"); };
   let onServer = () => {}, held = null; // held: somebody is being dragged to another room
   function renderRooms() {
     if (held) { held.later = true; return; }
     const list = settings().rooms, mates = document.body.dataset.list === "mates"; if (!list.some((r) => r.code === chosen)) chosen = list[0]?.code || null;
-    const now = JSON.stringify([lang, list, chosen, mates, [...outside], me?.code, me?.at, me?.rooms, me?.roles, me && [me, ...members.values()].map((m) => [m.id, m.name, m.face, m.sharing, m.mic, m.deaf, silenced(m)]), document.body.dataset.view]);
+    const now = JSON.stringify([lang, list, chosen, mates, [...outside], me?.code, me?.at, me?.rooms, me?.roles, me && [me, ...members.values()].map((m) => [m.id, m.name, m.face, m.sharing, m.mic, m.deaf, m.kind, silenced(m)]), document.body.dataset.view]);
     if (now === drawn) return; drawn = now;
     const inRoom = document.body.dataset.view === "room", focus = document.activeElement?.closest?.("#roomList li,#serverList button")?.dataset;
     const key = focus && (focus.at ? `#roomList [data-at="${focus.at}"]` : `#serverList [data-code="${focus.code}"]`);
     // The servers
     $("serverList").replaceChildren(...list.map((s) => {
-      const n = insideOf(s.code).length, b = make("button", { title: s.name + (n ? " · " + T("inside", n) : ""), onclick: () => { chosen = s.code; onServer(); if (!me) show("home"); renderRooms(); } }, avatar(s.name, "", s.code));
+      const n = headsOf(insideOf(s.code)), b = make("button", { title: s.name + (n ? " · " + T("inside", n) : ""), onclick: () => { chosen = s.code; onServer(); if (!me) show("home"); renderRooms(); } }, avatar(s.name, iconOf(s.code), s.code));
       b.dataset.code = s.code; b.setAttribute("aria-label", s.name); b.setAttribute("aria-pressed", String(!mates && s.code === chosen)); b.classList.toggle("here", s.code === me?.code); if (n) b.append(make("span", { className: "badge", textContent: n }));
       b.oncontextmenu = (e) => { e.preventDefault(); openMenu({ saved: s }, false, e.clientX, e.clientY); };
       return b;
     }));
     // The rooms of the one that is looked at
-    const s = list.find((r) => r.code === chosen), o = s && (outside.get(s.code) || {}), mine = s && mayArrange(s.code), places = s ? placesOf(s.code) : [];
+    const many = (p, l) => p.kind && p.pid && l.filter((x) => x.pid === p.pid).length > 1; const s = list.find((r) => r.code === chosen), o = s && (outside.get(s.code) || {}), mine = s && mayArrange(s.code), places = s ? placesOf(s.code) : [];
     $("paneName").textContent = mates ? T("friends") : s?.name || T("servers"); $("paneHead").querySelector(".dots")?.remove(); if (s && !mates) $("paneHead").append(dots((x, y) => openMenu({ saved: s }, false, x, y)));
     $("addPlace").hidden = mates || !mine || o.banned; $("addPlace").onclick = () => askName(T("addPlace"), "", (name) => arrange(s.code, { t: "room-add", name }));
-    $("roomList").replaceChildren(...(o?.banned ? [make("li", { className: "note", textContent: T("bannedHere") })] : places.map((r) => {
-      const people = peopleAt(s.code, r.id), now = here(s.code, r.id), li = make("li", { className: now ? "here" : "", tabIndex: 0 }); li.dataset.at = r.id; li.dataset.code = s.code;
+    const everyone = s ? insideOf(s.code) : [];
+    $("roomList").replaceChildren(...(o?.banned ? [make("li", { className: "note", textContent: T("bannedHere") })] : places.map((r, i) => {
+      const people = peopleAt(s.code, r.id), heads = headsOf(people), now = here(s.code, r.id), li = make("li", { className: now ? "here" : "", tabIndex: 0 }); li.dataset.at = r.id; li.dataset.code = s.code;
       li.onclick = () => { if (!now && !li.closest(".dropped")) enterPlace(s, r.id); }; li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) li.onclick(); };
-      const open = (x, y) => actions(placeName(r), [...(now ? [] : [["door", T("goPlace"), () => enterPlace(s, r.id)]]), ...(mine ? [["pen", T("placeRename"), () => askName(T("placeRename"), placeName(r), (name) => arrange(s.code, { t: "room-name", at: r.id, name }))]] : []), ...(mine && places.length > 1 ? [["bin", T("placeDrop"), () => { const go = () => arrange(s.code, { t: "room-drop", at: r.id }); if (peopleAt(s.code, r.id).length) sure(T("placeDropTitle", placeName(r)), T("placeDropText"), T("drop"), go, true); else go(); }, true]] : [])], x, y), any = !now || mine;
+      const open = (x, y) => actions(placeName(r), [...(now ? [] : [["door", T("goPlace"), () => enterPlace(s, r.id)]]), ...(mine ? [["pen", T("placeRename"), () => askName(T("placeRename"), placeName(r), (name) => arrange(s.code, { t: "room-name", at: r.id, name }))], ...(i ? [["up", T("placeUp"), () => order(s.code, r.id, i - 1)]] : []), ...(i < places.length - 1 ? [["down", T("placeDown"), () => order(s.code, r.id, i + 1)]] : [])] : []), ...(mine && places.length > 1 ? [["bin", T("placeDrop"), () => { const go = () => arrange(s.code, { t: "room-drop", at: r.id }); if (peopleAt(s.code, r.id).length) sure(T("placeDropTitle", placeName(r)), T("placeDropText"), T("drop"), go, true); else go(); }, true]] : [])], x, y), any = !now || mine;
       li.oncontextmenu = (e) => { e.preventDefault(); if (any) open(e.clientX, e.clientY); };
-      li.append(make("div", { className: "top" }, icon("sound"), make("b", { textContent: placeName(r) }), ...(people.length ? [make("span", { className: "count", title: T("inside", people.length) }, icon("user"), String(people.length))] : []), ...(any ? [dots(open)] : [])));
+      li.append(make("div", { className: "top", title: mine && places.length > 1 ? T("dragPlace") : "", onpointerdown: (e) => mine && places.length > 1 && e.pointerType !== "touch" && !e.target.closest("button") && sort(e, li, s.code, r.id) }, icon("sound"), make("b", { textContent: placeName(r) }), ...(people.length ? [make("span", { className: "count", title: T("inside", heads) }, icon("user"), String(heads))] : []), ...(any ? [dots(open)] : [])));
       for (const p of people) {
-        const self = p === me, row = make("div", { className: "inside", title: self ? T("dragMe") : mine ? T("dragThem") : "" }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }), ...(now && silenced(p) ? [icon("micOff")] : now && p.name !== "…" && !p.mic ? [icon("micOff")] : []), ...(now && p.deaf ? [icon("earsOff")] : []), ...(p.sharing ? [make("span", { className: "tag", textContent: T("live") })] : []));
+        const self = p === me, row = make("div", { className: "inside", title: self ? T("dragMe") : mine ? T("dragThem") : "" }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }), ...(many(p, everyone) ? [where(p.kind)] : []), ...(now && silenced(p) ? [icon("micOff")] : now && p.name !== "…" && !p.mic ? [icon("micOff")] : []), ...(now && p.deaf ? [icon("earsOff")] : []), ...(p.sharing ? [make("span", { className: "tag", textContent: T("live") })] : []));
         if (now) row.dataset.id = p.id; if ((self || mine) && places.length > 1 && p.pid) { row.classList.add("free"); row.onpointerdown = (e) => lift(e, row, s.code, r.id, p, self); }
-        row.oncontextmenu = (e) => { const m = now && !self && members.get(p.id); if (self || m) { e.preventDefault(); e.stopPropagation(); openMenu(self ? me : m, false, e.clientX, e.clientY); } else if (mine && places.length > 1) { e.preventDefault(); e.stopPropagation(); carry(s.code, r.id, p, e.clientX, e.clientY); } };
+        row.oncontextmenu = (e) => { const m = now && !self && members.get(p.id); if (self || m) { e.preventDefault(); e.stopPropagation(); openMenu(self ? me : m, false, e.clientX, e.clientY); } else { const may = [...appoint(s.code, p), ...(mine ? carries(s.code, r.id, p) : [])]; if (!may.length) return; e.preventDefault(); e.stopPropagation(); actions(called(p.name), may, e.clientX, e.clientY); } };
         li.append(row);
       }
       return li;
-    })), ...(o?.online?.length && !o.banned ? [make("li", { className: "apart" }, make("small", { textContent: T("online") }), ...o.online.map((p) => make("div", { className: "inside online" }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }))))] : []));
+    })), ...(o?.online?.length && !o.banned ? [make("li", { className: "apart" }, make("small", { textContent: T("online") }), ...o.online.map((p) => make("div", { className: "inside online", oncontextmenu: (e) => { const may = appoint(s.code, p); if (!may.length) return; e.preventDefault(); e.stopPropagation(); actions(called(p.name), may, e.clientX, e.clientY); } }, avatar(p.name, p.face, s.code), make("span", { textContent: called(p.name) }))))] : []));
     if (key) document.querySelector(key)?.focus({ preventScroll: true });
-    if (me) titled();
+    if (me) { titled(); if ($("manage").open) renderManage(); }
     // The middle, before entering
-    const r2 = s, people = r2 ? insideOf(r2.code) : [];
+    const r2 = s, people = r2 ? insideOf(r2.code).filter((p, i, l) => !p.pid || l.findIndex((x) => x.pid === p.pid) === i) : [];
     const best = r2 && bestPlace(r2.code); $("noRooms").hidden = !!r2; $("lobby").hidden = !r2; if (!inRoom) $("roomName").textContent = ""; if (!r2) return;
     if ($("lobby").dataset.code !== r2.code) { $("lobby").dataset.code = r2.code; $("lobby").style.animation = "none"; void $("lobby").offsetWidth; $("lobby").style.animation = ""; }
     $("lobbyName").textContent = r2.name; $("lobbyState").textContent = stateOf(r2.code);
@@ -127,27 +155,43 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Within the server one changes rooms at once; into another server only after a question.
   function enterPlace(s, at) { if (!me) return go(s.code, s.name, at); if (me.code !== s.code) return moveTo(s, at); if (me.at !== at) invoke("room_go", { at }); }
   function askName(title, value, then) { $("renameTitle").textContent = title; $("renameName").value = value; $("renameForm").onsubmit = (e) => { e.preventDefault(); const name = $("renameName").value.trim().slice(0, 32); $("renameBox").close(); if (name) then(name); }; $("renameBox").showModal(); $("renameName").select(); }
-  function carry(code, from, p, x, y) { actions(T("carryTo", called(p.name)), placesOf(code).filter((r) => r.id !== from).map((r) => ["sound", placeName(r), () => take(code, p, r.id, p === me)]), x, y); }
-  function take(code, p, at, self) { if (self) enterPlace({ code }, at); else arrange(code, { t: "move", pid: p.pid, at }); }
-  // Picked up in the list and put down on another room: oneself, or by an admin anybody.
-  function lift(e, row, code, from, p, self) {
-    if (e.button !== 0) return; const x0 = e.clientX, y0 = e.clientY, box = row.getBoundingClientRect(); let ghost = null, over = null;
+  function carry(code, from, p, x, y) { actions(T("carryTo", called(p.name)), carries(code, from, p), x, y); }
+  const carries = (code, from, p) => placesOf(code).filter((r) => r.id !== from).map((r) => ["sound", placeName(r), () => take(code, p, r.id, p === me)]);
+  // The owner shares the management with anybody who is in the server, in whichever room, or only has the program open.
+  const appoint = (code, p) => { if (me?.code !== code || rank(me.pid) !== "owner" || !p.pid || p.pid === me.pid) return []; const is = rank(p.pid) === "admin"; return [["shield", T(is ? "dropAdmin" : "makeAdmin"), () => invoke("room_admin", { pid: p.pid, on: !is, name: p.name })]]; };
+  addEventListener("dragstart", (e) => e.preventDefault()); // a picture is not carried off by itself: the person it shows is
+  function take(code, p, at, self) { if (self) enterPlace({ code }, at); else arrange(code, { t: "move", pid: p.pid, ...(p.id ? { id: p.id } : {}), at }); }
+  // Something in the list is picked up. `aim` says for a position: [the room it would land on, the mark it gets], or nothing.
+  function pull(e, el, aim, drop) {
+    if (e.button !== 0) return; const x0 = e.clientX, y0 = e.clientY, box = el.getBoundingClientRect(); let ghost = null, over = null;
+    const mark = (to) => { if (to?.[0] === over?.[0] && to?.[1] === over?.[1]) return; over?.[0].classList.remove(over[1]); to?.[0].classList.add(to[1]); over = to; };
     const move = (e) => {
-      if (!ghost) { if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return; held = {}; ghost = row.cloneNode(true); ghost.classList.add("ghost"); ghost.style.width = box.width + "px"; document.body.append(ghost); row.classList.add("lifted"); document.body.classList.add("carrying"); }
-      ghost.style.translate = `${box.left + e.clientX - x0}px ${box.top + e.clientY - y0}px`;
-      const li = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("#roomList li[data-at]"), to = li && li.dataset.at !== from ? li : null; if (to !== over) { over?.classList.remove("target"); to?.classList.add("target"); over = to; }
+      if (!ghost) { if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return; held = {}; ghost = el.cloneNode(true); ghost.classList.add("ghost"); ghost.style.width = box.width + "px"; document.body.append(ghost); el.classList.add("lifted"); document.body.classList.add("carrying"); }
+      ghost.style.translate = `${box.left + e.clientX - x0}px ${box.top + e.clientY - y0}px`; mark(aim(e));
     };
     const end = (e) => {
       for (const [n, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["keydown", esc]]) removeEventListener(n, f, true); if (!ghost) return;
-      ghost.remove(); row.classList.remove("lifted"); over?.classList.remove("target"); document.body.classList.remove("carrying"); held = null; drawn = "";
-      const at = e.type === "pointerup" && over?.dataset.at; $("roomList").classList.add("dropped"); setTimeout(() => $("roomList").classList.remove("dropped"), 50); // letting go is not a click
-      renderRooms(); if (at) take(code, p, at, self);
+      const to = e.type === "pointerup" && over; mark(null); ghost.remove(); el.classList.remove("lifted"); document.body.classList.remove("carrying"); held = null; drawn = "";
+      $("roomList").classList.add("dropped"); setTimeout(() => $("roomList").classList.remove("dropped"), 50); // letting go is not a click
+      renderRooms(); if (to) drop(to[0].dataset.at, to[1]);
     };
     const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); end(e); } };
     for (const [n, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end], ["keydown", esc]]) addEventListener(n, f, true);
   }
+  // Oneself, or by an admin anybody, onto another room.
+  function lift(e, row, code, from, p, self) { pull(e, row, (e) => { const li = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("#roomList li[data-at]"); return li && li.dataset.at !== from ? [li, "target"] : null; }, (at) => take(code, p, at, self)); }
+  // A room, by an admin, to another place in the list: a line shows where.
+  function sort(e, li, code, id) {
+    const all = placesOf(code).map((r) => r.id), was = all.indexOf(id);
+    pull(e, li, (e) => {
+      const list = $("roomList").getBoundingClientRect(); if (e.clientX < list.left - 40 || e.clientX > list.right + 40) return null;
+      const rest = [...document.querySelectorAll("#roomList li[data-at]")].filter((x) => x.dataset.at !== id), next = rest.findIndex((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }), to = next < 0 ? rest.length : next;
+      return to === was ? null : next < 0 ? [rest.at(-1), "after"] : [rest[next], "before"];
+    }, (at, side) => order(code, id, all.filter((x) => x !== id).indexOf(at) + (side === "after")));
+  }
+  function order(code, id, to) { const ids = placesOf(code).map((r) => r.id).filter((x) => x !== id); ids.splice(to, 0, id); arrange(code, { t: "room-order", ids }); }
   // The title: the server, and which of its rooms.
-  function titled() { const all = placesOf(me.code); $("roomName").replaceChildren(me.room, ...(all.length > 1 ? [make("small", { textContent: placeName(all.find((r) => r.id === me.at)) })] : [])); }
+  function titled() { const all = placesOf(me.code); $("roomName").replaceChildren(make("span", { textContent: me.room, dir: "auto" }), ...(all.length > 1 ? [make("i"), make("small", { textContent: placeName(all.find((r) => r.id === me.at)), dir: "auto" })] : [])); }
   // Leaves the room one is in, if any, and enters this one.
   async function go(code, name, at) { if (me && me.code === format(code)) return; await goodbye(); await enter(code, name, at); }
 
@@ -157,7 +201,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Silenced by an admin: nobody's program plays them, and their own microphone stays off.
   const silenced = (m) => !!m.pid && !!me?.roles?.mutes.some((x) => x.pid === m.pid);
   function roles({ owner, admins, bans, mutes = [], name = "", rooms }) {
-    if (owner === undefined) return; const was = silenced(me); me.roles = { owner, admins, bans, mutes }; me.rooms = rooms; if (rooms) stored("rooms:" + me.code, JSON.stringify(rooms));
+    if (owner === undefined) return; const was = silenced(me), before = me.roles; me.roles = { owner, admins, bans, mutes }; me.rooms = rooms; if (rooms) stored("rooms:" + me.code, JSON.stringify(rooms));
+    if (before) for (const a of admins) if (!before.admins.some((x) => x.pid === a.pid)) { if (a.pid === me.pid) toast(T("youAdmin")); else if (owner === me.pid) toast(T("isAdmin", called(a.name))); }
     named(me.code, name);
     for (const m of members.values()) heardAt(m);
     if (silenced(me) !== was) { if (!was && me.mic) { me.mic = false; if (mic) mic.enabled = false; changed(); } toast(T(was ? "unsilencedYou" : "silencedYou")); }
@@ -166,7 +211,10 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function renderManage() {
     const mine = rank(me?.pid); $("manageButton").hidden = !mine; if (!mine) { if ($("manage").open) $("manage").close(); return; }
     const row = (p, text, fn) => make("li", {}, make("div", {}, make("b", { textContent: called(p.name) })), ...(text ? [make("button", { textContent: text, onclick: fn })] : []));
+    if (!$("iconNow").firstChild) $("iconNow").append(make("span")); dress($("iconNow").firstChild, me.room, iconOf(me.code), me.code); $("iconDrop").hidden = !iconOf(me.code);
     $("adminList").replaceChildren(...me.roles.admins.map((a) => row(a, mine === "owner" ? T("dropAdmin") : "", () => invoke("room_admin", { pid: a.pid, on: false, name: "" }))));
+    const seen = new Set(), could = mine === "owner" ? [...insideOf(me.code), ...(outside.get(me.code)?.online || [])].filter((p) => p.pid && p.name !== "…" && !rank(p.pid) && !seen.has(p.pid) && seen.add(p.pid)) : [];
+    $("couldList").replaceChildren(...could.map((p) => { const li = row(p, T("makeAdmin"), appoint(me.code, p)[0][2]); li.prepend(avatar(p.name, p.face, me.code)); return li; })); $("noCould").hidden = mine !== "owner" || could.length > 0; $("could").hidden = mine !== "owner";
     $("muteList").replaceChildren(...me.roles.mutes.map((x) => row(x, T("unmute"), () => invoke("room_mute", { pid: x.pid, on: false, name: "" })))); $("noMutes").hidden = me.roles.mutes.length > 0;
     if (document.activeElement !== $("manageName")) $("manageName").value = me.room;
     $("banList").replaceChildren(...me.roles.bans.map((b) => row(b, T("unban"), () => invoke("room_unban", { pid: b.pid }))));
@@ -180,15 +228,15 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Coming and going ----
   async function enter(input, name, at = "") {
     let r; try { r = await engine("room_enter", { code: format(input), at }); } catch { return toast(T("badCode")); }
-    const code = r.code;
-    me = { id: r.id, who: r.share, code, name: settings().name, handle: settings().handle, face: settings().faceKey, mic: false, cam: false, sharing: false, at, deaf: false }; chosen = code; onServer();
+    const code = r.code, dev = await deviceMark(code);
+    me = { id: r.id, who: r.share, code, name: settings().name, handle: settings().handle, face: settings().faceKey, mic: false, cam: false, sharing: false, at, deaf: false, dev, kind: kindOf(), met: new Set(), modes: new Map() }; chosen = code; onServer();
     roomName(name || settings().rooms.find((x) => x.code === code)?.name || T("room"));
     sound = new AudioContext({ latencyHint: "interactive" });
     out = sound.createGain(); out.connect(sound.destination); loudness(); speaker();
     document.body.dataset.code = code; focused = null; statsOld = {}; closed.clear(); $("shareInfo").textContent = "";
     $("manageButton").hidden = true;
     show("room"); renderBar(); syncTiles(); showCard();
-    timer = setInterval(tick, 1000);
+    timer = setInterval(tick, 1000); navigator.mediaDevices?.enumerateDevices().catch(() => {}); // the first look at the devices is slow: done now, not when the camera is pressed
     if (stored("micStart") !== "off") $("micButton").onclick();
   }
   async function roomName(name) { me.room = name; titled(); await invoke("room_save", { code: me.code, name }); await home(); if (me) renderMembers(); }
@@ -204,18 +252,23 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (message) toast(message);
     show("home"); renderRooms(); await engine("room_leave"); home();
   }
+  // This account is already here from another device, most likely in the same place: two microphones and speakers would howl.
+  function second(m) {
+    const key = m.dev + "@" + me.at; if (me.met.has(key)) return; me.met.add(key);
+    me.mic = false; if (mic) mic.enabled = false; me.deaf = true; loudness(); changed(); toast(T("alsoHere"));
+  }
   async function goodbye() { if (!me) return; for (const id of members.keys()) await say(id, { k: "bye" }); await leave(); }
   // What those outside see. The picture's key goes only to rooms where it is shown.
-  async function showCard() { const c = await invoke("room_card", { sharing: me.sharing }); if (me && c && me.shown !== c.face) { me.shown = c.face; tellAll(); } }
+  async function showCard() { const c = await invoke("room_card", { sharing: me.sharing, kind: me.kind, dev: me.dev }); if (me && c && me.shown !== c.face) { me.shown = c.face; tellAll(); } }
   async function profile() { if (!me) return renderRooms(); me.name = settings().name; me.face = settings().faceKey; await showCard(); if (me) { tellAll(); renderMembers(); } }
   const say = (to, value) => invoke("room_say", { to, value });
   const tellAll = () => { for (const id of members.keys()) say(id, state()); };
-  const state = () => ({ k: "state", name: me.name, handle: settings().handle || "", face: me.shown || "", who: me.who, mic: me.mic, cam: me.cam, sharing: me.sharing, deaf: me.deaf, room: me.room });
+  const state = () => ({ k: "state", name: me.name, handle: settings().handle || "", face: me.shown || "", who: me.who, mic: me.mic, cam: me.cam, sharing: me.sharing, deaf: me.deaf, room: me.room, kind: me.kind, dev: me.dev, share: me.share || me.who });
 
   function meet(id) {
     let m = members.get(id);
     if (m) { m.leaving = 0; return m; }
-    m = { id, name: "…", who: "", face: "", prefs: { ...usual }, n: Math.floor(Math.random() * 1e6) * 100, level: 0 };
+    m = { id, name: "…", who: "", dev: "", face: "", prefs: { ...usual }, n: Math.floor(Math.random() * 1e6) * 100, level: 0 };
     members.set(id, m);
     if (me.id > id) dial(m); // one side calls, so the two never collide
     return m;
@@ -244,12 +297,15 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       const m = meet(from);
       if (v.k === "state") {
         const who = String(v.who || "").slice(0, 40);
-        // The same account came in from another computer: that one is the newer.
-        if (who === me.who && m.later) return leave(T("elsewhere"));
-        if (who !== m.who) {
-          for (const other of [...members.values()]) if (other !== m && other.who === who) forget(other); // came back
-          m.who = who; m.prefs = prefs(who); setPref(m, {});
+        const dev = /^[0-9a-f]{16}$/.test(v.dev) ? v.dev : "";
+        // The same device came in a second time (another tab): that one is the newer.
+        if (who === me.who && dev === me.dev && m.later) return leave(T("elsewhere"));
+        if (who !== m.who || dev !== m.dev) {
+          for (const other of [...members.values()]) if (other !== m && other.who === who && other.dev === dev) forget(other); // came back
+          Object.assign(m, { who, dev, kind: KINDS[v.kind] ? v.kind : "" }); m.prefs = prefs(who); setPref(m, {});
+          if (own(m) && !m.later) second(m);
         }
+        m.share = typeof v.share === "string" && v.share.length < 200 ? v.share : who;
         Object.assign(m, { name: String(v.name || "").slice(0, 32), face: /^[0-9a-f]{32}$/.test(v.face) ? v.face : "", handle: /^[a-z0-9._]{3,20}$/.test(v.handle) ? v.handle : "", mic: !!v.mic, deaf: !!v.deaf, cam: !!v.cam, sharing: !!v.sharing });
         if (["روم", "Room", "سيرفر", "Server"].includes(me.room) && typeof v.room === "string" && v.room.trim()) roomName(v.room.trim().slice(0, 32));
         syncTiles(); renderMembers();
@@ -281,7 +337,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       // A muted player keeps the stream running; the audible path has a volume that can also go above 100%.
       m.player = Object.assign(new Audio(), { muted: true, srcObject: stream }); m.player.play().catch(() => {});
       m.source = sound.createMediaStreamSource(stream); m.gain = sound.createGain(); m.meter = meter(m.source);
-      m.gain.gain.value = m.prefs.mute || silenced(m) ? 0 : m.prefs.voice / 100;
+      m.gain.gain.value = quiet(m) ? 0 : m.prefs.voice / 100;
       m.source.connect(m.gain).connect(out);
     };
     return pc;
@@ -352,25 +408,30 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     t.onended = () => { if (mic === t && me) openMic().catch(() => { mic = null; me.mic = false; changed(); toast(T("micGone")); }); };
     boost = null; for (const m of members.values()) m.voice?.replaceTrack(t).catch(() => {}); amplify();
   }
+  let camTurn = 0; // pressing again while a slow camera still opens gives it up
   async function openCam() {
-    const t = await openDevice("video", "cam", CAMERA);
-    if (!me) return t.stop();
+    const here = me, turn = ++camTurn, began = performance.now(), t = await openDevice("video", "cam", CAMERA);
+    if (me !== here || turn !== camTurn) { t.stop(); return false; }
+    invoke("camera_took", { ms: Math.round(performance.now() - began) });
     cam?.stop(); cam = t; t.onended = () => { if (cam === t && me) { stopCam(); toast(T("camGone")); } };
     for (const m of members.values()) m.video?.replaceTrack(t).catch(() => {});
+    return true;
   }
-  function stopCam() { cam?.stop(); cam = null; me.cam = false; for (const m of members.values()) m.video?.replaceTrack(null).catch(() => {}); changed(); }
+  function stopCam() { camTurn++; cam?.stop(); cam = null; me.cam = false; for (const m of members.values()) m.video?.replaceTrack(null).catch(() => {}); changed(); }
   function changed() { tellAll(); showCard(); renderBar(); syncTiles(); renderMembers(); }
   $("micButton").onclick = async () => {
     if (!me.mic && silenced(me)) return toast(T("silencedYou"));
-    me.mic = !me.mic;
+    me.mic = !me.mic; if (me.mic && me.deaf) { me.deaf = me.micWas = false; loudness(); } // who speaks also hears
     if (mic) mic.enabled = me.mic;
     else if (me.mic) { $("micButton").disabled = true; try { await openMic(); } catch (e) { if (me) me.mic = false; trouble(e, "aMic"); } $("micButton").disabled = false; }
     if (me) changed();
   };
   $("camButton").onclick = async () => {
     if (me.cam) return stopCam();
-    $("camButton").disabled = true; try { await openCam(); if (me) me.cam = true; } catch (e) { trouble(e, "aCam"); } $("camButton").disabled = false;
-    if (me) changed();
+    if (me.opening) { camTurn++; me.opening = false; return changed(); }
+    const here = me; me.opening = true; renderBar(); renderMembers(); let mine = true;
+    try { mine = await openCam(); if (mine) me.cam = true; } catch (e) { mine = me === here && me.opening; if (mine) trouble(e, "aCam"); }
+    if (mine && me === here) { me.opening = false; changed(); }
   };
 
   // ---- Ping: everyone measures their own line and tells the others, so all see the same number for one person ----
@@ -400,7 +461,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Sharing ----
   let mineHidden = false; // one's own share is shown too, unless one hides it
   $("shareButton").onclick = async () => {
-    if (!me.sharing) return pick(true, (label) => { if (me) { Object.assign(me, { sharing: true, shares: label }); mineHidden = false; statsOld = {}; changed(); } });
+    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; changed(); } });
     me.sharing = false; changed(); await engine("host_stop");
   };
   function shareEnded(message) { if (me?.sharing) { me.sharing = false; changed(); toast(message); engine("host_stop"); } }
@@ -410,7 +471,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function syncTiles() {
     if (!me) return;
     const wanted = new Map();
-    for (const m of members.values()) if (m.sharing && m.who && !closed.has(m.who)) wanted.set("share" + m.id, m);
+    for (const m of members.values()) if (m.sharing && m.who && !closed.has(place(m))) wanted.set("share" + m.id, m);
     if (me.sharing && !mineHidden) wanted.set("mine", me);
     for (const m of [me, ...members.values()]) if (m.large && picture(m)) wanted.set("cam" + m.id, m);
     for (const [key, t] of tiles) if (!wanted.has(key)) {
@@ -434,19 +495,19 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
           engine("own_tile", { id: t.number }).then(() => { t.live = true; layout(); }, () => { t.state = "mineNoView"; syncTiles(); });
         } else if (share) {
           t.number = ++numbers; t.state = SHARE.connecting;
-          engine("tile_open", { id: t.number, code: m.who, volume: shareLevel(m), fast: quick(m) }).catch(() => { t.state = "sHere"; syncTiles(); });
+          engine("tile_open", { id: t.number, code: m.share || m.who, volume: shareLevel(m), fast: quick(m) }).catch(() => { t.state = "sHere"; syncTiles(); });
         } else { t.video = make("video", { muted: true, autoplay: true, playsInline: true, className: m === me ? "mirror" : "" }); t.pic.append(t.video); }
       }
       t.name.textContent = t.share === "mine" ? T("myShare", me.shares) : m === me ? T("you") : t.share ? T("theirShare", called(m.name)) : called(m.name);
       if (t.number) t.pic.textContent = t.live && t.share !== "mine" ? "" : T(t.state);
       play(t.video, picture(m));
     }
-    const back = [...members.values()].filter((m) => m.sharing && closed.has(m.who)).map((m) => make("button", { onclick: () => setClosed(m, false) }, icon("eye"), make("span", { textContent: T("backShare", called(m.name)) })));
+    const back = [...members.values()].filter((m) => m.sharing && closed.has(place(m))).map((m) => make("button", { onclick: () => setClosed(m, false) }, icon("eye"), make("span", { textContent: T("backShare", called(m.name)) })));
     if (me.sharing && mineHidden) back.push(make("button", { onclick: () => { mineHidden = false; syncTiles(); } }, icon("eye"), make("span", { textContent: T("backMine") })));
     $("closed").replaceChildren(...back); $("closed").hidden = !back.length;
     document.body.classList.toggle("noPictures", !tiles.size); floating(); renderMembers(); layout();
   }
-  function play(video, stream) { if (video && video.srcObject !== stream) { video.srcObject = stream; if (stream) video.play().catch(() => {}); } }
+  function play(video, stream) { if (video && video.srcObject !== stream) { video.classList.toggle("blank", !!stream); video.onloadeddata = () => video.classList.remove("blank"); video.srcObject = stream; if (stream) video.play().catch(() => {}); } }
   // One picture on the whole screen, with nothing around it.
   let solo = false, wasFull = false;
   async function alone(key) {
@@ -555,22 +616,24 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
         $("people").append(c.el);
       }
       const c = m.card, stream = picture(m), name = called(m.name);
-      c.el.dataset.id = m.id; dress(c.face, m.name, m.face, me.code); c.name.textContent = m === me ? `${name} (${T("you")})` : name; c.back.textContent = T(m === me ? "seeMine" : "seeShare");
+      c.el.dataset.id = m.id; dress(c.face, m.name, m.face, me.code); c.name.replaceChildren(m === me || own(m) ? `${name} (${T("you")})` : name, ...(m.kind && sameAs(m) > 1 ? [where(m.kind)] : [])); c.back.textContent = T(m === me ? "seeMine" : "seeShare");
       // The picture stays clean: only the name shows, and the rest when the mouse rests on it.
       const joining = m !== me && !m.up; c.note.textContent = joining ? T("connecting") : ""; c.note.hidden = !joining;
-      c.el.title = [m.handle && "@" + m.handle, { owner: T("owner"), admin: T("admin") }[rank(m.pid)], T(m.mic ? "micIsOn" : "micIsOff"), m.deaf && T("deafened"), silenced(m) && T("silenced"), m !== me && m.prefs.mute && T("muted"), m.sharing && (m === me ? T("youShare", me.shares) : T(closed.has(m.who) ? "shareClosed" : "sharing"))].filter(Boolean).join(" · ");
-      c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(m.who))); c.video.hidden = !stream; play(c.video, stream);
+      c.el.title = [m.handle && "@" + m.handle, { owner: T("owner"), admin: T("admin") }[rank(m.pid)], T(m.mic ? "micIsOn" : "micIsOff"), m.deaf && T("deafened"), silenced(m) && T("silenced"), m !== me && m.prefs.mute && T("muted"), m.sharing && (m === me ? T("youShare", me.shares) : T(closed.has(place(m)) ? "shareClosed" : "sharing"))].filter(Boolean).join(" · ");
+      c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(place(m)))); c.video.hidden = !stream; play(c.video, stream); c.el.classList.toggle("opening", m === me && !!me.opening);
     }
     renderRooms(); if (!tiles.size) layout();
     if (menu.m) renderMenu();
   }
   function renderBar() {
     if (!me) return;
-    for (const [id, on, yes, no, y, n, warn] of [["micButton", me.mic, "mic", "micOff", "micOn", "micOff", true], ["camButton", me.cam, "cam", "camOff", "camOn", "camOff"], ["shareButton", me.sharing, "screenOff", "screen", "shareOn", "shareOff"]]) {
+    for (const [id, on, yes, no, y, n, warn] of [["micButton", me.mic, "mic", "micOff", "micOn", "micOff", true], ["camButton", me.cam || me.opening, "cam", "camOff", me.opening ? "camOpening" : "camOn", "camOff"], ["shareButton", me.sharing, "screenOff", "screen", "shareOn", "shareOff"]]) {
       const b = $(id), text = T(on ? y : n); if (b.dataset.now === text) continue;
       const again = !!b.dataset.now; b.dataset.now = text; b.replaceChildren(icon(on ? yes : no), make("span", { textContent: text }));
       b.classList.toggle("on", on); b.classList.toggle("off", !on && !!warn); b.setAttribute("aria-pressed", String(on)); b.classList.remove("swap"); if (again) { void b.offsetWidth; b.classList.add("swap"); }
     }
+    $("camButton").classList.toggle("opening", !!me.opening);
+    if (!me.deaf && $("toast").textContent === T("deafenedYou")) $("toast").classList.remove("show"); // no longer true
     if (!me.sharing) $("shareInfo").textContent = "";
     $("deafButton").replaceChildren(icon(me.deaf ? "earsOff" : "ears")); $("deafButton").classList.toggle("off", me.deaf); $("deafButton").setAttribute("aria-pressed", String(me.deaf)); $("deafButton").title = T(me.deaf ? "undeafen" : "deafen");
   }
@@ -597,7 +660,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       if (saved.code !== me?.code && !outside.get(saved.code)?.banned) items.push(act("door", T("join"), () => enterPlace(saved, bestPlace(saved.code).id)));
       items.push(act("copy", T("copyCode"), () => copyRoom(saved.code)));
       if (saved.code === me?.code && rank(me.pid)) items.push(act("shield", T("manage"), () => $("manageButton").click()));
-      if (mayArrange(saved.code)) items.push(act("plus", T("addPlace"), () => askName(T("addPlace"), "", (name) => arrange(saved.code, { t: "room-add", name }))));
+      if (mayArrange(saved.code)) items.push(act("plus", T("addPlace"), () => askName(T("addPlace"), "", (name) => arrange(saved.code, { t: "room-add", name }))), act("photo", T("changeIcon"), () => pickIcon(saved.code)), ...(iconOf(saved.code) ? [act("eyeOff", T("dropIcon"), () => setIcon(saved.code, ""))] : []));
       items.push(act("pen", T("renameHere"), () => askName(T("renameTitle"), saved.name, async (name) => { await invoke("room_rename", { code: saved.code, name }); if (me?.code === saved.code) { me.room = name; titled(); } home(); })));
       if (settings().face) { const hidden = settings().hidden.includes(saved.code); items.push(act(hidden ? "eye" : "eyeOff", T(hidden ? "showFace" : "hideFace"), async () => { await invoke("room_face", { code: saved.code, show: hidden }); await home(); if (me?.code === saved.code) showCard(); })); }
       if (saved.code !== me?.code) items.push(act("bin", T("forget"), async () => { await invoke("room_forget", { code: saved.code }); outside.delete(saved.code); home(); }, true));
@@ -609,11 +672,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       if (!menu.share) items.push(level(T("hisVoice"), p.voice, p.mute, (v) => setPref(m, { voice: v }), () => { setPref(m, { mute: !p.mute }); renderMembers(); }));
       if (watching) {
         items.push(level(T("hisSound"), p.share, p.shareMute, (v) => setPref(m, { share: v }), () => setPref(m, { shareMute: !p.shareMute })));
-        const mode = (text, fast) => { const b = make("button", { textContent: text, onclick: () => setPref(m, { fast }) }); b.setAttribute("aria-pressed", String(quick(m) === fast)); return b; };
+        const mode = (text, fast) => { const b = make("button", { textContent: text, onclick: () => setMode(m, fast) }); b.setAttribute("aria-pressed", String(quick(m) === fast)); return b; };
         items.push(make("div", { className: "seg modes" }, mode(T("fast"), true), mode(T("sharp"), false)));
       }
       if (m.sharing) items.push(act(watching ? "eyeOff" : "eye", T(watching ? "closeShare" : "seeShare"), () => setClosed(m, watching)));
-      if (watching && [...tiles.values()].filter((t) => t.share).length > 1) items.push(act("screen", T("onlyThis"), () => { for (const o of members.values()) if (o !== m && o.sharing) closed.add(o.who); mineHidden = true; syncTiles(); }));
+      if (watching && [...tiles.values()].filter((t) => t.share).length > 1) items.push(act("screen", T("onlyThis"), () => { for (const o of members.values()) if (o !== m && o.sharing) closed.add(place(o)); mineHidden = true; syncTiles(); }));
     }
     if (!saved && !menu.share && m !== me) {
       if (m.handle && settings().handle && m.handle !== settings().handle && !ask.knows(m.handle)) items.push(act("invite", T("addMate"), () => ask(m.handle)));
@@ -719,7 +782,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     const c = document.body.classList; if (c.contains("float")) { c.add("dockAway"); follow(); } if (isFull()) { c.add("quietBars"); instant = true; layout(); }
   }
   $("room").onmousemove = (e) => { if (e.moved) wake(); }; document.documentElement.addEventListener("mouseleave", () => { if (me && document.body.classList.contains("float")) { clearTimeout(idle); idle = setTimeout(rest, 700); } });
-  const pingChanged = () => { if (me) for (const m of [me, ...members.values()]) showPing(m); }, modeChanged = () => { for (const m of members.values()) setPref(m, {}); };
+  const pingChanged = () => { if (me) for (const m of [me, ...members.values()]) showPing(m); }, modeChanged = () => { me?.modes.clear(); for (const m of members.values()) setPref(m, {}); };
   addEventListener("keydown", (e) => {
     if (!me || document.querySelector("dialog[open]")) return;
     if (e.key === "Escape") { if (menu.m) closeMenu(); else if (solo) alone(); else if (focused) toggleFocus(focused); else if (isFull()) fullscreen(false).then(wake); }
@@ -748,5 +811,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Another language: everything that is on the page now is written again.
   function reword() { drawn = ""; renderRooms(); if (me) { renderBar(); syncTiles(); renderManage(); pingChanged(); } $("peopleWord").textContent = T(document.body.classList.contains("noPeople") ? "showPeople" : "hidePeople"); }
 
-  return { doubled, go, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
+  // While this account is here from another device too, a share of this one goes by a name of its own.
+  const shareName = () => ([...members.values()].some(own) ? me.id : "");
+  return { shareName, doubled, go, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
 }

@@ -63,7 +63,7 @@ const speaks = (request) => (request.headers.get("Sec-WebSocket-Protocol") || ""
 const MAX_MEMBERS = 100, MAX_IN_ROOM = 25, MAX_ROOMS = 50;
 const MAX_WATCHERS = 200, MAX_CARD = 800, MAX_BANS = 200;
 const PARTY_TTL = 365 * 24 * 3600 * 1000;
-const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", rooms: [{ id: "main", d: "" }] }); // the name is sealed, like everyone's
+const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", icon: "", rooms: [{ id: "main", d: "" }] }); // the name is sealed, like everyone's
 const HEX64 = /^[0-9a-f]{64}$/, sealed = (d) => (typeof d === "string" && d.length <= MAX_CARD ? d : "");
 export class Party extends DurableObject {
   constructor(ctx, env) {
@@ -138,7 +138,7 @@ export class Party extends DurableObject {
   // What those outside see: who is in, and who else has the program open.
   inside(except) {
     const list = (tag) => this.open(tag, except).map((ws) => { const { pid, card, at } = ws.deserializeAttachment(); return { pid, d: card, at }; });
-    return JSON.stringify({ t: "inside", name: this.room.name, rooms: this.room.rooms, people: list("in"), online: list("watch") });
+    return JSON.stringify({ t: "inside", name: this.room.name, icon: this.room.icon || "", rooms: this.room.rooms, people: list("in"), online: list("watch") });
   }
   news(except) {
     const watchers = this.open("watch", except); if (!watchers.length) return;
@@ -189,13 +189,19 @@ export class Party extends DurableObject {
       this.room.rooms = this.room.rooms.filter((r) => r.id !== m.at); await this.save();
       for (const inside of this.members(null, m.at)) this.place(inside, this.room.rooms[0].id, true);
       this.tellRoles(); this.news();
+    } else if (m.t === "room-order" && Array.isArray(m.ids) && m.ids.length === this.room.rooms.length) {
+      const next = [...new Set(m.ids)].map((id) => this.room.rooms.find((r) => r.id === id)).filter(Boolean); // every room, once
+      if (next.length === this.room.rooms.length) { this.room.rooms = next; await this.save(); this.tellRoles(); this.news(); }
+    } else if (m.t === "icon" && sealed(m.d)) {
+      this.room.icon = sealed(m.d); await this.save(); this.news(); // where the picture is kept, sealed; the picture itself is in a Vault
     } else if (m.t === "name" && sealed(m.d)) {
       this.room.name = sealed(m.d); await this.save(); this.tellRoles(); this.news();
     } else if (m.t === "unban") {
       this.room.bans = this.room.bans.filter((b) => b.pid !== pid); await this.save(); this.tellRoles();
     } else if (m.t === "admin" && mine === "owner" && /^[0-9a-f]{32}$/.test(pid) && pid !== this.room.owner) {
       this.room.admins = this.room.admins.filter((a) => a.pid !== pid);
-      if (m.on && target) this.room.admins.push({ pid, d: sealed(m.d) });
+      // Also one who is not in a room but has the program open.
+      if (m.on && (target || this.open("watch").some((x) => x.deserializeAttachment().pid === pid))) this.room.admins.push({ pid, d: sealed(m.d) });
       await this.save(); this.tellRoles();
       for (const x of this.open("watch")) if (x.deserializeAttachment().pid === pid) this.hello(x, pid);
     }
@@ -213,7 +219,7 @@ export class Party extends DurableObject {
       from.card = sealed(m.d); ws.serializeAttachment(from); return this.news();
     }
     // From outside, admins may arrange the rooms and carry people between them.
-    if (this.ctx.getTags(ws).includes("watch") && !["move", "room-add", "room-name", "room-drop", "name"].includes(m?.t)) return;
+    if (this.ctx.getTags(ws).includes("watch") && !["move", "room-add", "room-name", "room-drop", "room-order", "icon", "name"].includes(m?.t)) return;
     if (typeof m?.t === "string") return this.command(from, m, ws);
     if (typeof m?.to !== "string" || typeof m.d !== "string" || !/^[0-9a-f]{32}$/.test(m.to)) return;
     for (const target of this.open(m.to)) if (target.deserializeAttachment().at === from.at) target.send(JSON.stringify({ t: "sig", from: from.id, d: m.d }));
@@ -295,6 +301,8 @@ export class Vault extends DurableObject {
     if (raw === "ping") return ws.send("pong");
     let m; try { m = JSON.parse(raw); } catch { return ws.close(4000, "bad message"); }
     const kept = await this.ctx.storage.get("kept"), say = (v) => ws.send(JSON.stringify(v));
+    // What is still looked at is kept on.
+    if (m?.t === "get" && kept && (await this.ctx.storage.getAlarm()) < Date.now() + KEPT_TTL - 30 * 24 * 3600 * 1000) await this.ctx.storage.setAlarm(Date.now() + KEPT_TTL);
     if (m?.t === "get") return say({ t: "value", d: kept?.d ?? null, at: kept?.at ?? 0 });
     if (m?.t !== "put" || typeof m.d !== "string" || m.d.length > MAX_KEPT) return ws.close(4000, "bad message");
     // `once`: never changes after it was written. Otherwise the writer must have seen what it replaces.

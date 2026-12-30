@@ -6,6 +6,7 @@ permissions: { contents: read }
 concurrency: { group: "checks-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   page-and-backend:
+    if: github.repository == 'ksa402/FunCord' # not in the copies made by "Deploy to Cloudflare"
     runs-on: windows-latest
     timeout-minutes: 15
     defaults: { run: { shell: bash } }
@@ -21,7 +22,21 @@ jobs:
         run: node test/look.cjs
       - name: The backend
         run: bash test/backend.sh
+      - name: Both descriptions of the backend
+        run: node scripts/same.mjs
+      - name: The site, in browsers without a window
+        run: node test/web-sign.cjs && NO_APP=1 LIMIT=180000 node test/web.cjs
+  android:
+    if: github.repository == 'ksa402/FunCord'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: JAVA_HOME="$JAVA_HOME_21_X64" bash ./gradlew assembleRelease --console=plain
+        working-directory: android
   program:
+    if: github.repository == 'ksa402/FunCord'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: bash, working-directory: native } }

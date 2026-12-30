@@ -1,0 +1,24 @@
+/* What a browser and a phone need besides native/ui/style.css. */
+html,body { height:100dvh; overscroll-behavior:none; -webkit-text-size-adjust:100%; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#windowButtons,.web #updateButton,.options .switch:has(#noVoice) { display:none !important; } #titleBar { padding-inline-end:8px; }
+@media (max-width:860px) { .options .switch { grid-column:1/-1; } } /* there is one switch here, not two */
+.noShare :is(#shareButton,#startShare) { display:none !important; }
+#sources:has(> :only-child) { grid-template-columns:minmax(0,320px); justify-content:center; } #sources > :only-child img { display:none; } #sources > :only-child .check { display:none; } #sources > :only-child { min-height:60px; justify-content:center; text-align:center; }
+
+/* The shared screens: over the page, under its buttons. */
+#screens { position:absolute; inset:0; z-index:1; pointer-events:none; } :is(#screens,#watch) > video { position:absolute; object-fit:contain; background:#000; pointer-events:auto; touch-action:none; -webkit-touch-callout:none; user-select:none; } #screens.quiet video { cursor:none; }
+.label { z-index:2; } #room > :is(#dock,#people,#closed) { z-index:3; } #bar { z-index:2; }
+
+/* Fingers: no hovering, larger targets, and text large enough that an iPhone does not zoom in. */
+@media (hover:none) {
+  input:not([type]),input[type=text],select { font-size:16px !important; } .bare,.dots { min-width:40px; min-height:40px; } .free { touch-action:pan-y; }
+  .mate .dots,.person .dots,#roomList li:is(.here,.chosen) .dots { opacity:1; } #roomList .dots { opacity:.75; margin-inline-start:0; } input[type=range] { height:32px; } #menu .act { min-height:46px; } .label button { min-height:32px; } .label > div { height:36px; } .label .dots { min-width:36px; min-height:32px; }
+}
+/* On a phone the list of servers and rooms is the first page, and a room the second. */
+@media (max-width:620px) {
+  body[data-view=home] #frame:not(:has(#noRooms:not([hidden]))) { & #home { display:none; } & #side { position:static; width:100%; opacity:1; visibility:visible; box-shadow:none !important; border-radius:0; } & #pane { flex:1; width:auto; } } body[data-view=home] #sideButton { display:none; }
+  body[data-view=home] #titleBar { height:12px; } body[data-view=room] :is(#titleBar) .soft { display:inline-flex; } #grid { margin:4px; } #people { padding:0 6px 6px; }
+  .noPictures .person { --w:calc(50vw - 20px) !important; } dialog { max-height:calc(100dvh - 24px); overflow:auto; }
+}
+@media (max-height:480px) and (hover:none) { #titleBar { height:36px; } }

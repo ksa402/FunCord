@@ -134,7 +134,7 @@
 </main>
 
 <div id="menu" hidden></div>
-<input type="file" id="faceFile" accept="image/*" hidden>
+<input type="file" id="faceFile" accept="image/*" hidden><input type="file" id="iconFile" accept="image/*" hidden>
 
 <dialog id="addBox">
   <h2 data-t="addRoom"></h2>
@@ -191,8 +191,10 @@
 
 <dialog id="manage">
   <h2 data-t="manage"></h2>
+  <div id="manageIcon"><button type="button" class="facePick" id="iconPick" data-tip="changeIcon"><span id="iconNow"></span><i data-i="photo"></i></button><div class="row"><button type="button" id="iconChange" data-t="changeFace"></button><button type="button" id="iconDrop" class="quiet" data-t="dropFace"></button></div></div>
   <form id="manageNameForm"><label><span data-t="nameForAll"></span><span class="row"><input type="text" id="manageName" maxlength="32" autocomplete="off"><button data-t="save"></button></span></label></form>
   <h3 data-t="admins"></h3><ul id="adminList" class="list"></ul><p id="noAdmins" data-t="noAdmins"></p>
+  <div id="could"><h3 data-t="addAdmin"></h3><ul id="couldList" class="list"></ul><p id="noCould" data-t="noCould"></p></div>
   <h3 data-t="mutes"></h3><ul id="muteList" class="list"></ul><p id="noMutes" data-t="noMutes"></p>
   <h3 data-t="bans"></h3><ul id="banList" class="list"></ul><p id="noBans" data-t="noBans"></p>
   <div class="row end"><button class="primary closeBox" data-t="done"></button></div>

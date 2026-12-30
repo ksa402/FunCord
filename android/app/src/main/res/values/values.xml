@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="base">#16171b</color><color name="icon">#1e1f22</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@color/base</item><item name="android:statusBarColor">@color/base</item><item name="android:navigationBarColor">@color/base</item></style>
+    <string name="in_room">You are in a room</string><string name="sharing">Your screen is live</string><string name="channel">In a room</string><string name="stop_share">Stop sharing</string><string name="leave">Leave</string>
+</resources>

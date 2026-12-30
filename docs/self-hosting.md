@@ -4,6 +4,18 @@
 
 Everything here runs under **your** account or on **your** computer. Nothing touches the author's.
 
+## With one press
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ksa402/FunCord)
+
+1. Press it, sign in to Cloudflare (a free account, no payment card) and to GitHub, and continue with everything as it is. Cloudflare makes a copy of this project in your GitHub account and puts it online.
+2. When it is done it shows an address such as `https://funcord.YOUR-NAME.workers.dev`. **That address is your site**: open it on any device. In the Windows program and the Android app, put it (without `https://`) in the first screen.
+3. Make a server and press **Invite**.
+
+The copy does not follow this project by itself. For a newer version, get the new source and use way A below with the same name; servers and accounts stay.
+
+## With commands
+
 You need [Node.js](https://nodejs.org) 22 or later and the source: `git clone https://github.com/ksa402/FunCord`, or **Code → Download ZIP** on the project page.
 
 Choose one way, A or B. Only one of you has to do it; friends install FunCord and paste an invitation.
@@ -23,7 +35,7 @@ Always on, with a fixed address. The free plan is enough for a group of friends,
 
    The second command opens the browser once for you to allow it. The first time, the third may ask you to choose a name for your `workers.dev` address.
 3. It prints an address such as `https://funcord.YOUR-NAME.workers.dev`. Open it with `/health` at the end; it should answer `ok`.
-4. Open FunCord, put the address (without `https://`) in the first screen, and continue.
+4. Open FunCord, put the address (without `https://`) in the first screen, and continue. The same address opened in a browser is your site, for iPhone, Linux and the rest.
 5. Make a server and press **Invite**. The invitation holds the code and your address: `XXXX-XXXX-XXXX-XXXX@funcord.YOUR-NAME.workers.dev`. Friends paste it in their first screen.
 
 After a new release of FunCord, get the new source and run `npx wrangler deploy` again.

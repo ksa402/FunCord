@@ -21,7 +21,7 @@ const source = process.env.SOURCE || "test:2560x1440";
     if (first) { await h.shot("picker.png"); console.log("sources:", await h.js("[...document.querySelectorAll('.source')].filter(b=>b.querySelector('small').textContent).map(b=>b.innerText.replace(/\\n/g,' ')).join(' | ')"), "thumbs", await h.js("[...document.querySelectorAll('.source img')].every(i=>i.naturalWidth===400)")); await h.js("document.getElementById('cancelPick').click()"); }
     else await h.js("document.getElementById('cancelPick').click()");
     // The synthetic picture is chosen by calling the same command the button calls.
-    await h.js(`window.__TAURI__.core.invoke('host_start',{source:'${source}',quality:'native60',audio:false,noVoice:true,room:false})`);
+    await h.js(`window.__TAURI__.core.invoke('host_start',{source:'${source}',quality:'native60',audio:false,noVoice:true,room:false,second:''})`);
   };
   await share(true);
   await v.until(LIVE); console.log("ok live at once, the code is enough"); await wait(6000);

@@ -3,6 +3,9 @@
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
+  // The site, put together from the program's own page. Files are served without counting as requests.
+  "build": { "command": "node ../scripts/site.mjs" },
+  "assets": { "directory": "./site" },
   // لا نسجل أي شيء عن المستخدمين
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [

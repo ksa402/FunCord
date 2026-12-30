@@ -8,6 +8,8 @@ flowchart LR
 ```
 
 - **`native/`** is the program: Rust, with [Tauri](https://tauri.app) for the window and a plain page (`native/ui`) for the controls. Shared screens are drawn by the graphics card in native windows of their own, not by the page.
+- **`web/`** is the engine for browsers: the same page with WebRTC of the browser instead of the Rust engine. `scripts/site.mjs` puts the site together, and the backend serves it.
+- **`android/`** is the Android app, in Kotlin: the same page inside it, and what a page cannot do on a phone: sharing the screen through the video chip, and staying in the room in the background.
 - **`server/`** is the backend: one Cloudflare Worker with Durable Objects. It introduces computers, keeps bans and admins, and optionally holds accounts and friends.
 
 ## Picture and sound
@@ -16,7 +18,8 @@ flowchart LR
 - **Less delay** keeps 0.02 to 0.3 seconds in store and drops to 1080p on a weak line. **Higher quality** keeps 0.8 to 3 seconds, so lost pieces arrive again before they are shown.
 - Voice is Opus, with echo and noise removed. The computer's sound leaves out the room's voices, and Discord if chosen.
 - A stopped capture, encoder, decoder or connection is noticed within seconds and opened again.
-- When no direct path appears within four seconds, the encrypted packets pass through the backend, with a daily limit.
+- Browsers and the Android app decode with what the device has. The app encodes the phone's screen with its video chip (H.264); a phone without a known chip sends 720p at 30 frames.
+- When no direct path appears within four seconds, the encrypted packets pass through the backend, with a daily limit. Only the Windows program can do this; a browser cannot.
 
 ## What the backend can see
 
@@ -35,7 +38,8 @@ People in one room connect directly, so their computers learn each other's IP ad
 - Every release is built from its tag by [GitHub Actions](../.github/workflows/release.yml), not on somebody's computer. To check that a file came from there: `gh attestation verify FunCord-Setup-x.y.z.exe --repo ksa402/FunCord`.
 - Installed copies ask `releases/latest` when they open and every three hours. An update is accepted only when signed with the project's own key, so replacing the file on the way is not enough.
 - That request is the only contact with GitHub, and carries nothing about you beyond what any download does.
-- The public installer has no backend address built in.
+- The public installer and `FunCord.apk` have no backend address built in. The app tells you of a new version and opens the download; Android itself refuses one that is not signed with the same key.
+- **A site comes from its backend each time it is opened**, so whoever runs the backend could change it. The installed programs do not have this weakness.
 
 ## Diagnostics
 

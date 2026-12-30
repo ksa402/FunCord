@@ -46,7 +46,9 @@ ul { list-style:none; margin:0; padding:0; }
 
 /* The window's own frame */
 #titleBar { flex:none; height:44px; display:flex; align-items:center; gap:8px; padding-inline:6px 0; }
-#titleBar > b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; padding-inline:4px; }
+#titleBar > b { display:flex; align-items:center; gap:10px; font-weight:600; white-space:nowrap; min-width:0; padding-inline:4px; }
+/* Each name keeps its own direction and place, whatever the language of the program */
+#roomName > * { overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .soft { background:var(--lift); min-height:30px; padding:0 12px; font-size:13.5px; border-radius:10px; } .soft .i { width:17px; height:17px; }
 #shareInfo { color:var(--muted); font-size:13px; white-space:nowrap; }
 #windowButtons { display:flex; align-self:stretch; } #windowButtons button { width:46px; min-height:0; height:100%; padding:0; border-radius:0; background:none; color:var(--muted); } #windowButtons button:active { transform:none; } #windowButtons button:hover { background:var(--raise); color:var(--text); } #windowButtons #winClose:hover { background:var(--danger); color:#fff; }
@@ -64,7 +66,7 @@ body:not([data-view=room]) :is(#roomCopy,#manageButton,#shareInfo) { display:non
 .apart { margin-top:12px; cursor:default !important; background:none !important; } .apart small { display:block; padding:4px 8px; color:var(--muted); font-size:13px; }
 .top > .i { width:18px; height:18px; color:var(--muted); flex:none; } .inside > .i { flex:none; width:16px; height:16px; color:var(--muted); } .free { cursor:grab; border-radius:10px; touch-action:none; user-select:none; } .free:hover { background:var(--raise2); } .lifted { opacity:.35; }
 .ghost { position:fixed; top:0; left:0; z-index:15; pointer-events:none; background:var(--raise2); border-radius:12px; box-shadow:0 10px 26px #0007; } .carrying,.carrying * { cursor:grabbing !important; } #roomList .target { background:var(--soft) !important; box-shadow:inset 0 0 0 2px var(--accentText); }
-#roomName small { margin-inline-start:9px; color:var(--muted); font-size:13px; font-weight:400; }
+#roomName > i { flex:none; width:1px; height:18px; background:var(--raise2); } #roomName small { color:var(--muted); font-size:13px; font-weight:400; }
 .noSide #side { width:0; opacity:0; visibility:hidden; transition:width var(--calm) var(--out),opacity var(--quick),visibility 0s var(--calm); }
 .badge { min-width:19px; padding:0 5px; border-radius:10px; background:var(--danger); color:#fff; font-size:12px; line-height:19px; font-variant-numeric:tabular-nums; }
 #mates { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; animation:rise var(--calm) var(--out); } #mateList { display:flex; flex-direction:column; gap:2px; } #matesNote { padding:10px; font-size:14px; } #matesSign { margin:4px 10px; }
@@ -106,6 +108,9 @@ body:not([data-view=room]) :is(#roomCopy,#manageButton,#shareInfo) { display:non
 .person { --s:52px; flex:none; width:var(--w,150px); animation:pop .3s var(--spring); } @keyframes pop { from { opacity:0; scale:.85; } }
 .box { position:relative; aspect-ratio:16/9; display:grid; place-content:center; overflow:hidden; background:var(--raise); border-radius:14px; box-shadow:inset 0 0 0 0 var(--accent); transition:box-shadow var(--quick); } .box::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; transition:box-shadow var(--quick); } .talking .box::after { box-shadow:inset 0 0 0 3px var(--accent); }
 .person video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+/* A camera that opens: until its first picture the face stays, with a sign that something is coming */
+video.blank { opacity:0; } .person .box::before { content:""; position:absolute; z-index:1; inset-inline-end:10px; bottom:10px; width:18px; height:18px; border-radius:50%; border:2.5px solid var(--raise2); border-top-color:var(--accent); display:none; } .person.opening .box::before,.person .box:has(video.blank:not([hidden]))::before { display:block; animation:spin .8s linear infinite; } #camButton.opening .i { animation:breathe 1s ease-in-out infinite alternate; } @keyframes breathe { to { opacity:.35; } }
+.where { display:inline-flex; flex:none; color:var(--muted); vertical-align:-2px; margin-inline-start:5px; } .where svg { width:14px; height:14px; } .inside .where { margin:0; }
 .who { display:flex; justify-content:center; gap:6px; padding:4px 6px 0; font-size:13.5px; } .who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .who small { flex:none; color:var(--muted); font-size:12px; line-height:21px; }
 .box > .primary { position:absolute; bottom:6px; left:50%; translate:-50%; min-height:26px; padding:0 10px; font-size:12.5px; border-radius:8px; }
 .ping { position:absolute; top:6px; left:6px; padding:0 7px; border-radius:7px; background:var(--main); font-size:11.5px; line-height:19px; font-variant-numeric:tabular-nums; } .ping[data-level=fair] { color:var(--accentText); } .ping[data-level=bad] { color:var(--danger2); }
@@ -139,15 +144,22 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 #tabs { flex:none; width:220px; padding:22px 12px; background:var(--base); display:flex; flex-direction:column; gap:3px; } [data-theme=black] #tabs { border-inline-end:1px solid var(--line); } #tabs h2 { padding:0 12px 14px; } #tabs button { justify-content:flex-start; gap:12px; background:none; color:var(--muted); } #tabs button:hover { background:var(--raise); } #tabs [aria-selected=true] { background:var(--raise2); color:var(--text); }
 #settingsClose { position:absolute; top:14px; inset-inline-end:14px; z-index:1; } #panes { flex:1; min-width:0; overflow:auto; padding:30px 34px; } #panes > div { display:flex; flex-direction:column; align-items:flex-start; gap:16px; animation:rise var(--calm) var(--out); } #panes label { width:100%; } #panes h3 { color:var(--text); font-size:15px; margin-top:8px; } #panes p { margin:0; font-size:14px; } #panes h3 + p { margin-top:-10px; } #panes .switch { color:var(--text); font-size:15px; }
 .profile { width:100%; display:flex; align-items:center; gap:24px; padding-inline-end:34px; } .profile > div { flex:1; display:flex; flex-direction:column; gap:12px; }
+#manageIcon { display:flex; align-items:center; gap:16px; margin-top:16px; } #iconPick { --s:76px; width:76px; height:76px; border-radius:22px; } #iconPick .av { border-radius:22px; } #iconPick i { width:28px; height:28px; bottom:-4px; inset-inline-end:-4px; }
+#roomList .before { box-shadow:0 -3px 0 -1px var(--accentText); } #roomList .after { box-shadow:0 3px 0 -1px var(--accentText); } .top { user-select:none; }
 .facePick { --s:112px; position:relative; width:112px; height:112px; padding:0; border-radius:50%; background:none !important; } .faceNow { display:flex; } .facePick i { position:absolute; bottom:0; inset-inline-end:0; width:36px; height:36px; display:grid; place-content:center; border-radius:50%; background:var(--accent); color:var(--ink); box-shadow:0 0 0 4px var(--main); transition:transform var(--calm) var(--spring); } .facePick:hover i { transform:scale(1.12); }
 .choices { width:100%; display:grid; grid-template-columns:1fr 1fr; gap:10px; } .choices button { flex-direction:column; align-items:flex-start; gap:3px; padding:15px; text-align:start; white-space:normal; border-radius:16px; } .choices small { font-weight:400; color:var(--muted); font-size:13px; } .choices button,.looks button { box-shadow:inset 0 0 0 2px transparent; transition:box-shadow var(--quick),background var(--quick),transform var(--calm) var(--spring); } :is(.choices,.looks) [aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--accentText); background:var(--soft); }
 .looks { display:flex; gap:10px; } .looks button { flex-direction:column; padding:10px 10px 8px; min-width:128px; border-radius:16px; font-size:13.5px; } .looks i { width:100%; height:56px; border-radius:10px; background:linear-gradient(90deg,var(--a) 34%,var(--b) 34%); box-shadow:inset 0 0 0 1px #8883; }
 .line { width:100%; display:flex; align-items:center; gap:20px; padding-bottom:16px; border-bottom:1px solid var(--line); } .line:last-child { border:0; } .line > div { flex:1; } .line:first-child { padding-inline-end:34px; }
-#picker { width:min(900px,94vw); } #sources { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:max-content; gap:12px; max-height:52vh; overflow:auto; margin:18px -4px; padding:4px; }
+/* Only the list of windows gives way and scrolls: the title, the options and the buttons are always there in full. */
+#picker { flex-direction:column; width:min(820px,92vw,max(420px,125vh)); max-height:min(88vh,680px); padding:22px; overflow:hidden; } #picker[open] { display:flex; } #picker > * { flex:none; }
+#sources { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:max-content; align-content:start; gap:10px; flex:0 1 auto !important; min-height:0; overflow:hidden auto; scrollbar-gutter:stable; margin:12px -4px 14px; padding:4px; } #picker .row { margin-top:16px; }
 .source { position:relative; flex-direction:column; justify-content:flex-start; align-items:stretch; gap:0; padding:8px; border-radius:16px; text-align:start; white-space:normal; box-shadow:0 0 0 3px transparent; transition:box-shadow var(--quick),background var(--quick),transform var(--calm) var(--spring); } .source[aria-pressed=true] { background:var(--soft); box-shadow:0 0 0 3px var(--accent); }
 .source .check { position:absolute; top:14px; inset-inline-start:14px; display:flex; align-items:center; gap:4px; padding:2px 10px 2px 8px; border-radius:9px; background:var(--accent); color:var(--ink); font-size:13px; scale:0; transition:scale var(--calm) var(--spring); } .source .check .i { width:16px; height:16px; stroke-width:2.6; } .source[aria-pressed=true] .check { scale:1; }
 .source img { width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; border-radius:10px; } .source > span:not(.check) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:7px 4px 0; } .source small { color:var(--muted); margin:0 4px; font-weight:400; } .source > * { flex:none; }
-.options { display:flex; flex-wrap:wrap; gap:12px 28px; align-items:end; } .options > label:first-child { flex:1; min-width:240px; } .options .switch { min-height:44px; color:var(--text); font-size:14.5px; } #goShare { max-width:60%; } 
+.options { display:grid; grid-template-columns:minmax(200px,1fr) auto auto; gap:6px 24px; align-items:end; } .options > label { min-width:0; } .options select { width:100%; min-width:0; text-overflow:ellipsis; } .options .switch { min-height:44px; gap:12px; color:var(--text); font-size:14px; } #goShare { max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:860px) { .options { grid-template-columns:repeat(2,minmax(0,1fr)); } .options > label:first-child { grid-column:1/-1; } }
+@media (max-height:620px) { #picker { max-height:94vh; padding:16px 20px; } #picker .row { margin-top:10px; } .options > label:first-child { grid-template-columns:auto 1fr; align-items:center; gap:12px; } #sources { margin-block:8px; } }
+@media (max-width:380px) { .options { grid-template-columns:minmax(0,1fr); } }
 
 /* First time */
 .google { background:#fff; color:#1f1f1f; box-shadow:inset 0 0 0 1px #747775; } .google:hover { background:#eef1f6; } .g { width:20px; height:20px; flex:none; }
@@ -174,7 +186,7 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 }
 @media (max-width:620px) {
   #titleBar .soft,#shareInfo,#peopleToggle { display:none; } #windowButtons button { width:40px; } #home { padding:20px 14px; } .page { padding:18px 14px; } section { padding:16px; }
-  dialog { padding:20px; } #sources { grid-template-columns:repeat(2,minmax(0,1fr)); } .options > label:first-child { flex-basis:100%; } #goShare { max-width:75%; }
+  dialog { padding:20px; } #sources { grid-template-columns:repeat(2,minmax(0,1fr)); } #picker { padding:16px; } #goShare { max-width:75%; }
   #settings[open] { flex-direction:column; } #tabs { width:auto; flex-direction:row; justify-content:space-between; padding:10px 60px 10px 10px; } [dir=rtl] #tabs { padding:10px 10px 10px 60px; } #tabs h2,#tabs span { display:none; } #tabs button { flex:1; justify-content:center; padding:0; } #settingsClose { top:10px; } #panes { padding:20px 16px; } .profile,.line:first-child { padding-inline-end:0; }
   .looks { width:100%; } .looks button { flex:1; min-width:0; } .looks i { height:40px; } .line { gap:12px; } #bar { flex-wrap:wrap; } #stats { flex-basis:100%; order:1; }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "funcord",
+  "private": true,
+  "description": "FunCord's backend and site, for one press on Deploy to Cloudflare. The programs are in native/ and android/.",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.177.0" },
+  "license": "MIT"
+}

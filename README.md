@@ -4,7 +4,7 @@
 
 # FunCord
 
-**Servers and rooms for sharing screens, voice and cameras with friends. Windows, straight from computer to computer, encrypted.**
+**Servers and rooms for sharing screens, voice and cameras with friends. Windows, Android and any browser, straight from device to device, encrypted.**
 
 [![Checks](https://github.com/ksa402/FunCord/actions/workflows/ci.yml/badge.svg)](https://github.com/ksa402/FunCord/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ksa402/FunCord)](https://github.com/ksa402/FunCord/releases/latest)
@@ -29,9 +29,10 @@
 - **Voice and camera**, with a volume for every person, for every shared screen, and for everything at once. Deafen with one press.
 - **The sound of the computer** without the voices of the room, and without Discord if you like.
 - **Less delay or higher quality**: every viewer chooses, for everybody or for one screen.
-- **Server admins** can mute for everyone, remove, ban and unban.
+- **Server admins** give the server its name and picture, put its rooms in order, and can mute for everyone, remove, ban and unban.
 - **Friends and usernames** when the backend has Google sign-in turned on. It is optional, and never asks for the e-mail address.
 - **Watching only.** There is no code in it that receives mouse or keyboard control.
+- **Any device.** The Windows program, an Android app, and a site for iPhone, Mac, Linux and the rest, all in the same rooms. One account can be in from several devices at once.
 - Arabic and English; dark grey, black and white.
 
 ## How it looks
@@ -67,6 +68,27 @@ Every viewer chooses, for all screens or just for one:
 | --- | --- |
 | <img src="docs/images/sound.png" width="400" alt="Sound devices, volumes, the input level and deafen"> | <img src="docs/images/settings-screens.png" width="400" alt="The settings, open at screens"> |
 
+### Light on the computer
+
+| While sharing a screen | FunCord | Discord |
+| --- | --- | --- |
+| Memory | **183 MB** | 814 MB |
+| Graphics card, video encoder | **22%** | 64% |
+| Graphics card, 3D | 4.1% | **2.4%** |
+| Processor | 4.3% | **3.3%** |
+
+| Open, not sharing | FunCord |
+| --- | --- |
+| Memory | 148 MB |
+| Graphics card | 0.7% |
+| Processor | 1.6% |
+
+Averages over 25 to 47 seconds on one computer (Core i5-10400F, GeForce RTX 3060), with every process of each program counted. FunCord was sending 2560x1440 at a steady 60 frames a second. Discord was measured as it happened to be running, sharing with its own settings, which were not recorded, so this is an indication and not a laboratory test. Delay was not compared.
+
+<img src="docs/images/light.png" width="720" alt="A task manager: Discord 874.6 MB of memory and 50.2% of the graphics card, FunCord's own process 27.9 MB and 0.7%">
+
+The same computer in a task manager, with Discord sharing and FunCord only open. The FunCord row is its own process; Windows lists the parts that draw its window (WebView2) separately, and the tables above include them.
+
 ### The black look
 
 <img src="docs/images/room-black.png" width="820" alt="The same room in black">
@@ -77,11 +99,25 @@ Every viewer chooses, for all screens or just for one:
 2. The installer has no paid certificate, so Windows may say "unknown publisher": **More info → Run anyway**. [Check where it came from](docs/how-it-works.md#releases-and-updates) first if you wish.
 3. The first screen asks for an **invitation** (`XXXX-XXXX-XXXX-XXXX@address`) from a friend, or for the **address** of your own backend.
 
-After that it **updates by itself** from the releases here: it looks when it opens, shows that there is a new version, installs it and opens again. It never does so while you are in a room.
+After that it **updates by itself** from the releases here: it looks when it opens, shows that there is a new version, installs it and opens again. One that comes out while it is open is put in place quietly when you close it. It never does so while you are in a room, and you never run an installer again.
+
+### On other devices
+
+| Device | How | Shares its screen |
+| --- | --- | --- |
+| Android 8 or later | `FunCord.apk` from the [latest release](https://github.com/ksa402/FunCord/releases/latest). Android asks once to allow installing from your browser | Yes, with its sound from Android 10 |
+| iPhone and iPad | Open the address of your backend in Safari, then **Share → Add to Home Screen** | No: Apple gives no browser the screen. Watching, voice and camera work while it is open |
+| Linux, Mac, any computer | Open the address of your backend in a browser | Yes |
+
+A browser has no way round when two networks allow no direct path; the Windows program has one.
 
 ## Run it for yourself and your friends
 
-You need one small backend that introduces the computers to each other. It never sees a picture or hears a sound. Two ways, both free:
+You need one small backend that introduces the devices to each other. It never sees a picture or hears a sound, and its address is also your site. The quickest way is one press, in the browser, on your own free Cloudflare account:
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ksa402/FunCord)
+
+Then put the address it gives you into FunCord. The other ways, all free:
 
 | | Where it runs | You need |
 | --- | --- | --- |

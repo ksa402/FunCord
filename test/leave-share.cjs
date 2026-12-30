@@ -4,7 +4,7 @@ const { launch, wait, end } = require("./apps.cjs");
 const T = "window.__TAURI__.core.invoke", timed = (x, js, ms) => Promise.race([x.js(js).then(() => true), wait(ms).then(() => false)]);
 (async () => {
   const [a, b] = await Promise.all([launch("a", 0), launch("b", 1)]);
-  const code = (x) => x.js(`${T}('state').then(s=>s.code)`), start = `${T}('host_start',{source:'test:1280x720',quality:'1080p60',audio:false,noVoice:false,room:false})`;
+  const code = (x) => x.js(`${T}('state').then(s=>s.code)`), start = `${T}('host_start',{source:'test:1280x720',quality:'1080p60',audio:false,noVoice:false,room:false,second:''})`;
   const ca = await code(a); await a.js(start);
   await b.js(`${T}('view_start',{code:'${ca}',fast:false})`);
   let stuck = 0; const rounds = 12;

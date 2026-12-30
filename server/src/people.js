@@ -15,13 +15,21 @@ const nameOf = (v) => [...String(v ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
 
 // ---- The pages the browser goes through ----
 const WORDS = {
-  ar: { done: "تم الدخول", back: "ارجع لـ FunCord، وتقدر تقفل هذي الصفحة.", fail: "ما كمل الدخول", again: "ارجع لـ FunCord وجرّب مرة ثانية.", off: "الدخول بحساب قوقل غير مفعّل على هذا الخادم." },
-  en: { done: "You are signed in", back: "Go back to FunCord. You can close this page.", fail: "Sign-in did not finish", again: "Go back to FunCord and try again.", off: "Google sign-in is not set up on this server." },
+  ar: { done: "تم الدخول", open: "ارجع لـ FunCord", back: "ارجع لـ FunCord، وتقدر تقفل هذي الصفحة.", fail: "ما كمل الدخول", again: "ارجع لـ FunCord وجرّب مرة ثانية.", off: "الدخول بحساب قوقل غير مفعّل على هذا الخادم." },
+  en: { done: "You are signed in", open: "Back to FunCord", back: "Go back to FunCord. You can close this page.", fail: "Sign-in did not finish", again: "Go back to FunCord and try again.", off: "Google sign-in is not set up on this server." },
 };
-function page(lang, title, text, status = 200) {
+function page(lang, title, text, status = 200, link = "") {
   const w = WORDS[lang] || WORDS.ar, dir = lang === "en" ? "ltr" : "rtl";
-  return new Response(`<!doctype html><html lang="${lang === "en" ? "en" : "ar"}" dir="${dir}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FunCord</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;background:#1f2126;color:#f1f2f4;font:18px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px}h1{font-size:30px;margin:0 0 8px}p{margin:0;color:#a4a9b4}</style><h1>${w[title]}</h1><p>${w[text]}</p></html>`,
+  return new Response(`<!doctype html><html lang="${lang === "en" ? "en" : "ar"}" dir="${dir}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FunCord</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;background:#1f2126;color:#f1f2f4;font:18px/1.6 "Segoe UI",system-ui,sans-serif;padding:24px}h1{font-size:30px;margin:0 0 8px}p{margin:0;color:#a4a9b4}a{display:inline-block;margin-top:14px;padding:10px 26px;border-radius:14px;background:#ffc440;color:#2a1c00;font-weight:600;text-decoration:none}</style>${link && `<meta http-equiv="refresh" content="0;url=${link.replace("&", "&amp;")}">`}<h1>${w[title]}</h1><p>${link ? `<a href="${link.replace("&", "&amp;")}">${w[text]}</a>` : w[text]}</p></html>`,
     { status, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "referrer-policy": "no-referrer", "cache-control": "no-store" } });
+}
+// Where a sign-in may return to besides the program itself: the site this server gives out, those its owner names in
+// SITES ("https://one.example https://two.example"), and the Android app. Never an address that only the request names.
+const APP = "funcord://signed-in";
+export const isSite = (origin, env, own) => !!origin && (origin === own || String(env.SITES || "").split(/[\s,]+/).includes(origin));
+function returnTo(web, env, own) {
+  if (web === "app") return APP;
+  try { const u = new URL(web); return isSite(u.origin, env, own) && !u.username ? u.origin + u.pathname : ""; } catch { return ""; }
 }
 const people = (env) => env.PEOPLE.get(env.PEOPLE.idFromName("all"));
 
@@ -31,9 +39,9 @@ export async function signIn(request, env, url) {
   if (!env.GOOGLE_CLIENT_ID) return page(lang, "fail", "off", 404);
   const back = `${url.origin}/signed-in`;
   if (url.pathname === "/sign-in" && request.method === "GET") {
-    const port = +url.searchParams.get("port"), challenge = url.searchParams.get("challenge") || "", state = url.searchParams.get("state") || "";
-    if (!(Number.isInteger(port) && port > 1023 && port < 65536) || !HEX64.test(challenge) || !HEX32.test(state)) return page(lang, "fail", "again", 400);
-    const { id, nonce } = await people(env).begin({ port, challenge, state, lang });
+    const port = +url.searchParams.get("port"), web = url.searchParams.has("web") ? returnTo(url.searchParams.get("web"), env, url.origin) : null, challenge = url.searchParams.get("challenge") || "", state = url.searchParams.get("state") || "";
+    if (web === "" || (web === null && !(Number.isInteger(port) && port > 1023 && port < 65536)) || !HEX64.test(challenge) || !HEX32.test(state)) return page(lang, "fail", "again", 400);
+    const { id, nonce } = await people(env).begin({ port, web: web || "", challenge, state, lang });
     const to = new URL(env.GOOGLE_AUTH || "https://accounts.google.com/o/oauth2/v2/auth");
     for (const [k, v] of Object.entries({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: back, response_type: "id_token", response_mode: "form_post", scope: "openid profile", prompt: "select_account", hl: lang, nonce, state: id })) to.searchParams.set(k, v);
     return new Response(null, { status: 302, headers: { location: to.href, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
@@ -47,6 +55,10 @@ export async function signIn(request, env, url) {
     if (!who) return page(flow.lang, "fail", "again", 400);
     const ticket = await people(env).arrive(id, await sha256("google:" + who.sub), nameOf(who.name), typeof who.picture === "string" ? who.picture : "");
     if (!ticket) return page(flow.lang, "fail", "again", 400);
+    const ends = `ticket=${ticket}&state=${flow.state}`;
+    // A phone opens the app only from a press or a page's own request, so this one offers both.
+    if (flow.web === APP) return page(flow.lang, "done", "open", 200, `${APP}?${ends}`);
+    if (flow.web) return new Response(null, { status: 303, headers: { location: `${flow.web}#${ends}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     return new Response(null, { status: 303, headers: { location: `http://127.0.0.1:${flow.port}/?ticket=${ticket}&state=${flow.state}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
   }
   return new Response("not found", { status: 404 });
@@ -86,16 +98,17 @@ export class People extends DurableObject {
     this.sql(`CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, uid TEXT NOT NULL, seen INTEGER NOT NULL)`);
     this.sql(`CREATE TABLE IF NOT EXISTS links (a TEXT NOT NULL, b TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY (a, b))`);
     this.sql(`CREATE INDEX IF NOT EXISTS links_b ON links (b)`);
-    this.sql(`CREATE TABLE IF NOT EXISTS flows (id TEXT PRIMARY KEY, port INTEGER, challenge TEXT, state TEXT, lang TEXT, nonce TEXT, uid TEXT, face TEXT, until INTEGER NOT NULL)`);
+    this.sql(`CREATE TABLE IF NOT EXISTS flows (id TEXT PRIMARY KEY, port INTEGER, challenge TEXT, state TEXT, lang TEXT, nonce TEXT, uid TEXT, face TEXT, until INTEGER NOT NULL, web TEXT NOT NULL DEFAULT '')`);
+    if (!this.sql("PRAGMA table_info(flows)").some((c) => c.name === "web")) this.sql("ALTER TABLE flows ADD COLUMN web TEXT NOT NULL DEFAULT ''");
   }
   // -- signing in --
-  begin({ port, challenge, state, lang }) {
+  begin({ port, web, challenge, state, lang }) {
     const id = random(), nonce = random(16), now = Date.now();
     this.sql("DELETE FROM flows WHERE until < ?", now); this.sql("DELETE FROM sessions WHERE seen < ?", now - SESSION);
-    this.sql("INSERT INTO flows (id, port, challenge, state, lang, nonce, until) VALUES (?, ?, ?, ?, ?, ?, ?)", id, port, challenge, state, lang, nonce, now + FLOW);
+    this.sql("INSERT INTO flows (id, port, web, challenge, state, lang, nonce, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, port || 0, web, challenge, state, lang, nonce, now + FLOW);
     return { id, nonce };
   }
-  flow(id) { return this.sql("SELECT port, state, lang, nonce FROM flows WHERE id = ? AND uid IS NULL AND until > ?", id, Date.now())[0] || null; }
+  flow(id) { return this.sql("SELECT port, web, state, lang, nonce FROM flows WHERE id = ? AND uid IS NULL AND until > ?", id, Date.now())[0] || null; }
   async arrive(id, google, name, address) {
     const isNew = !this.sql("SELECT uid FROM people WHERE google = ?", google)[0], face = isNew ? await picture(address) : "";
     if (!this.flow(id)) return null; // used meanwhile
@@ -109,7 +122,7 @@ export class People extends DurableObject {
     const [protocol, token] = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((s) => s.trim());
     if (protocol !== PROTOCOL) return new Response("bad protocol", { status: 400 });
     const [client, server] = Object.values(new WebSocketPair()), answer = new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
-    if (!token) { this.ctx.acceptWebSocket(server, ["guest"]); server.serializeAttachment({ start: Date.now(), count: 0 }); server.send(JSON.stringify({ t: "open", google: !!this.env.GOOGLE_CLIENT_ID })); return answer; }
+    if (!token) { this.ctx.acceptWebSocket(server, ["guest"]); server.serializeAttachment({ start: Date.now(), count: 0 }); server.send(JSON.stringify({ t: "open", google: !!this.env.GOOGLE_CLIENT_ID, web: isSite(request.headers.get("Origin"), this.env, new URL(request.url).origin) })); return answer; }
     const hash = HEX64.test(token) ? await sha256(token) : "", uid = this.sql("SELECT uid FROM sessions WHERE hash = ?", hash)[0]?.uid;
     if (!uid) { server.accept(); server.close(4003, "unauthorized"); return answer; }
     this.sql("UPDATE sessions SET seen = ? WHERE hash = ? AND seen < ?", Date.now(), hash, Date.now() - 24 * 3600_000);
