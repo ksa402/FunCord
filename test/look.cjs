@@ -1,8 +1,10 @@
 // The interface alone, in a browser without a window: a pretended engine, server and friends. Shows nothing on the screen and uses no graphics card.
 // node test/look.cjs ; env: SHOTS=dir, SLOW=4 (as on a slower computer), PART=1 to 8 (alone; otherwise all of them run at the same time)
-if (!process.env.PART) {
+if (!process.env.PART && !process.env.PICTURES) {
   const { spawn } = require("child_process"), os = require("os");
-  Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map((n) => new Promise((done) => { let text = ""; const p = spawn(process.execPath, [__filename], { env: { ...process.env, PART: String(n) }, windowsHide: true }); try { os.setPriority(p.pid, 10); } catch {} for (const o of [p.stdout, p.stderr]) o.on("data", (d) => (text += d)); p.on("close", (c) => { console.log(`== part ${n}, ${Math.round(performance.now() / 1000)} s${c ? " FAILED" : ""}\n${text.trim()}`); done(c); }); }))).then((c) => process.exit(c.some(Boolean) ? 1 : 0));
+  // The longest first, and no more at a time than the computer has room for.
+  const left = [2, 8, 4, 6, 7, 5, 3, 1], codes = [], part = (n) => new Promise((done) => { let text = ""; const p = spawn(process.execPath, [__filename], { env: { ...process.env, PART: String(n) }, windowsHide: true }); try { os.setPriority(p.pid, 10); } catch {} for (const o of [p.stdout, p.stderr]) o.on("data", (d) => (text += d)); p.on("close", (c) => { console.log(`== part ${n}, ${Math.round(performance.now() / 1000)} s${c ? " FAILED" : ""}\n${text.trim()}`); done(c); }); });
+  Promise.all(Array.from({ length: Math.min(8, Math.max(3, os.availableParallelism() >> 1)) }, async () => { while (left.length) codes.push(await part(left.shift())); })).then(() => process.exit(codes.length === 8 && !codes.some(Boolean) ? 0 : 1));
 } else {
 const { spawn } = require("child_process"), fs = require("fs"), http = require("http"), path = require("path"), assert = require("assert");
 const ui = path.join(__dirname, "../native/ui"), csp = JSON.parse(fs.readFileSync(path.join(ui, "../tauri.conf.json"))).app.security.csp, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,14 +40,14 @@ const js = async (e) => { const r = await cmd("Runtime.evaluate", { expression: 
 const until = async (e, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await js(e)) return; await wait(40); } throw new Error("timeout " + e); };
 const shot = async (n, still = 450) => { if (!process.env.SHOTS) return; await wait(still); const r = await cmd("Page.captureScreenshot"); fs.writeFileSync(`${process.env.SHOTS}/${n}.png`, Buffer.from(r.data, "base64")); };
 const click = (s) => js(`document.querySelector(${JSON.stringify(s)}).click()`), mouse = (x, y, type = "mouseMoved", button = "none") => cmd("Input.dispatchMouseEvent", { type, x, y, button, clickCount: type === "mouseMoved" ? 0 : 1 });
-let script; async function open(start) { if (script) await cmd("Page.removeScriptToEvaluateOnNewDocument", { identifier: script }); script = (await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${JSON.stringify(start)})` })).identifier; await cmd("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/` }); await wait(200); await until("!!document.body?.dataset.view"); await js("document.fonts.ready.then(()=>1)"); }
+let script; async function open(start) { if (script) await cmd("Page.removeScriptToEvaluateOnNewDocument", { identifier: script }); script = (await cmd("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(${JSON.stringify(start)})` })).identifier; await cmd("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/` }); await wait(200); await until("!!document.body?.dataset.view", 15000); await js("document.fonts.ready.then(()=>1)"); }
 const A = "a".repeat(32), B = "b".repeat(32), rooms = [{ code: "AAAA-AAAA-AAAA-AAAA", name: "سيرفر الأصحاب" }, { code: "BBBB-BBBB-BBBB-BBBB", name: "دراسة" }, { code: "CCCC-CCCC-CCCC-CCCC", name: "Weekend games" }];
 const presence = () => js(`engineSays('presence',{code:'AAAA-AAAA-AAAA-AAAA',people:[{name:'فهد',face:'${A}',pid:'p1',sharing:true},{name:'خالد',face:'',pid:'p2'}],online:[{name:'Sara',face:'${B}',pid:'p3'}]});engineSays('presence',{code:'BBBB-BBBB-BBBB-BBBB',people:[],online:[]});engineSays('presence',{code:'CCCC-CCCC-CCCC-CCCC',people:[{name:'Omar',face:'${B}',pid:'p4'}],online:[]})`);
 const member = (n, name, face, sharing) => js(`(async()=>{const id='${String(n).repeat(32)}';engineSays('room',{t:'join',id,pid:'p${n}'});engineSays('room',{t:'say',from:id,v:{k:'state',name:${JSON.stringify(name)},face:'${face}',who:'W${n}',mic:true,cam:false,sharing:${sharing}}});engineSays('room',{t:'say',from:id,v:{k:'sdp',n:1,sdp:{type:'offer'}}})})()`);
 const enter = async () => { await js("engineSays('room',{t:'welcome',ids:[],people:[],you:'me',owner:'me',admins:[],bans:[]})"); };
 const inside = "(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1})";
 (async () => {
-  await new Promise((r) => server.listen(0, "127.0.0.1", r)); const port = 9800 + (process.pid % 18) * 8 + +process.env.PART;
+  await new Promise((r) => server.listen(0, "127.0.0.1", r)); const port = 9800 + (process.pid % 18) * 8 + +(process.env.PART || 0);
   const exe = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Google/Chrome/Application/chrome.exe"].find((f) => fs.existsSync(f));
   edge = spawn(exe, ["--headless=new", "--disable-gpu", "--mute-audio", "--no-first-run", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--window-size=1180,760", "--user-data-dir=" + tmp, "--remote-debugging-port=" + port, "about:blank"], { stdio: "ignore", windowsHide: true });
   let t; for (let i = 0; i < 80 && !t; i++) { await wait(150); try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page"); } catch {} }

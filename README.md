@@ -48,6 +48,10 @@ Every server has its rooms, and shows who is in each and who is sharing before y
 | --- | --- |
 | <img src="docs/images/servers.png" width="400" alt="A server with four rooms, the people in them and who is live"> | <img src="docs/images/friends.png" width="400" alt="The list of friends, with one asking to be added"> |
 
+### Chat
+
+<img src="docs/images/chat.png" width="820" alt="Chat beside two shared screens, with the time each room has been in use">
+
 ### Sharing a screen
 
 Pick a whole screen or one window, then the quality and the sound. The picture can be as sharp as your screen itself.
