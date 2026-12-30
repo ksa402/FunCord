@@ -250,7 +250,7 @@ body:not(.app) [data-tab=battery] { display:none; } #batterySteps { margin:-6px 
 /* When the voice passes: yellow is held back, green is heard */
 #gateLine { width:100%; display:flex; align-items:center; gap:14px; } #gateNow { flex:none; min-width:70px; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; text-align:end; } #gate { position:relative; flex:1; height:24px; display:flex; align-items:center; --at:50%; --now:0%; } #gate::before,#gate i { content:""; position:absolute; inset:7px 0; border-radius:5px; background:linear-gradient(90deg,var(--c1) var(--at),var(--c2) var(--at)); } #gate::before { --c1:color-mix(in srgb,#e0a52e 32%,var(--raise)); --c2:color-mix(in srgb,#2f9e5e 32%,var(--raise)); } #gate i { --c1:#f0b13a; --c2:#3ecf7a; clip-path:inset(0 calc(100% - var(--now)) 0 0); transition:clip-path .06s linear; }
 #gateAt { position:relative; appearance:none; width:calc(100% + 14px) !important; margin:0 -7px; height:24px !important; background:none; cursor:pointer; } #gateAt::-webkit-slider-thumb { appearance:none; width:14px; height:24px; border:0; border-radius:6px; background:var(--text); box-shadow:0 0 0 3px var(--main); } #gateAt::-moz-range-thumb { width:14px; height:24px; border:0; border-radius:6px; background:var(--text); }
-#lettersRow { width:100%; } #lettersRow p { margin-top:6px; } #panes .switch + p { margin-top:-8px; } #cleanNote,#gateText { max-width:60ch; }
+#lettersRow { width:100%; } #lettersRow p { margin-top:6px; } #panes > div > .switch + p { margin-top:-8px; } #cleanNote,#gateText { max-width:60ch; }
 @media (hover:none) { .mate .callIt { opacity:1; } .bare.callIt { min-width:42px; min-height:42px; } }
 #membersList .callIt { opacity:1; } #membersList .callIt:hover { background:var(--raise2); }
 
