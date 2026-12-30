@@ -1,6 +1,6 @@
 [package]
 name = "funcord"
-version = "3.6.0"
+version = "3.7.0"
 edition = "2024"
 description = "Rooms for sharing screens, voice and cameras, straight from one computer to the other"
 license = "MIT"
@@ -32,6 +32,7 @@ aes-gcm = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
+x25519-dalek = { version = "2", default-features = false }
 base64 = "0.22"
 rand = "0.9"
 if-addrs = "0.16"

@@ -16,6 +16,10 @@ pub struct Known {
     pub you: Value,
     pub friends: Vec<Value>,
     pub connected: bool,
+    /// How often the connection was made: letters may have come meanwhile.
+    pub turn: u32,
+    /// The key of one's own account, from which the seals of letters follow.
+    pub account: String,
 }
 
 /// From others, so only what is expected passes.
@@ -26,7 +30,7 @@ fn person(v: &Value) -> Option<Value> {
         return None;
     }
     let face = if crate::vault::is_face_key(&face) { face } else { String::new() };
-    Some(json!({ "uid": uid, "handle": text("handle", 20), "name": text("name", 32), "face": face, "state": state, "online": v["online"] == true }))
+    Some(json!({ "uid": uid, "handle": text("handle", 20), "name": text("name", 32), "face": face, "state": state, "online": v["online"] == true, "pub": text("pub", 64), "last": v["last"].as_i64().unwrap_or(0) }))
 }
 
 impl Known {
@@ -35,6 +39,7 @@ impl Known {
         match m["t"].as_str() {
             Some("hello") => {
                 self.connected = true;
+                self.turn += 1;
                 self.you = m["you"].clone();
                 self.friends = m["friends"].as_array().map(|l| l.iter().filter_map(person).collect()).unwrap_or_default();
             }
@@ -52,7 +57,45 @@ impl Known {
         true
     }
     pub fn show(&self) -> Value {
-        json!({ "handle": self.you["handle"].as_str().unwrap_or(""), "list": self.friends, "connected": self.connected })
+        json!({ "handle": self.you["handle"].as_str().unwrap_or(""), "uid": self.you["uid"], "quiet": self.you["quiet"] == true, "turn": self.turn, "list": self.friends, "connected": self.connected })
+    }
+    /// The seal between this person and a friend. None: no friend, or one whose program is older than 3.7.
+    fn seal_with(&self, uid: &str) -> Option<secure::Room> {
+        secure::Room::pair(&self.account, self.friends.iter().find(|f| f["uid"] == uid && f["state"] == "friend")?["pub"].as_str()?)
+    }
+    /// Something for a friend, sealed for the two and for its kind and direction.
+    pub fn seal(&self, kind: &str, to: &str, v: &Value) -> Option<String> {
+        Some(self.seal_with(to)?.seal(&format!("{kind}>{}>{to}", self.you["uid"].as_str()?), v))
+    }
+    fn unseal(&self, kind: &str, with: &str, from: &str, d: &Value) -> Option<Value> {
+        let me = self.you["uid"].as_str()?;
+        if from != with && from != me {
+            return None;
+        }
+        self.seal_with(with)?.unseal(&format!("{kind}>{from}>{}", if from == me { with } else { me }), d.as_str()?).ok()
+    }
+    fn letter(&self, with: &str, from: &Value, n: &Value, d: &Value) -> Option<Value> {
+        let v = self.unseal("letter", with, from.as_str()?, d)?;
+        let face = v["face"].as_str().filter(|f| crate::vault::is_face_key(f)).unwrap_or("");
+        Some(json!({ "n": n, "pid": from, "name": crate::short_name(&v["name"]), "face": face, "text": v["text"].as_str()?.chars().take(4000).collect::<String>() }))
+    }
+    /// A page of the letters with a friend, as the page shows every chat: a friend's is the server "@uid" with one place.
+    pub fn letters(&self, with: &str, before: Option<i64>, m: &Value) -> Value {
+        let empty = vec![];
+        let list = m["list"].as_array().unwrap_or(&empty);
+        let open: Vec<_> = list.iter().filter_map(|x| self.letter(with, &x["uid"], &x["n"], &x["d"])).collect();
+        json!({ "code": format!("@{with}"), "at": "dm", "t": "chat-log", "before": before, "more": m["more"], "first": m["list"][0]["n"], "list": open })
+    }
+    /// News about letters, or somebody ringing: the event's name and what it says.
+    fn news(&self, m: &Value) -> Option<(&'static str, Value)> {
+        let with = m["with"].as_str().or(m["from"].as_str())?;
+        let code = format!("@{with}");
+        match m["t"].as_str()? {
+            "letter" => Some(("chat", json!({ "code": code, "at": "dm", "t": "chat", "k": m["k"], "m": self.letter(with, &m["from"], &m["at"], &m["d"])? }))),
+            "letter-gone" => Some(("chat", json!({ "code": code, "at": "dm", "t": "chat-gone", "n": m["at"] }))),
+            "ring" => Some(("ring", json!({ "uid": with, "v": self.unseal("ring", with, with, &m["d"])? }))),
+            _ => None,
+        }
     }
 }
 
@@ -71,9 +114,9 @@ pub struct Asker(UnboundedSender<Value>, Waiting);
 
 impl People {
     /// The interface hears `people` whenever something changed; `said` hears every message, and Null when the session no longer counts.
-    pub fn start(server: &str, session: &str, ui: Ui, said: impl Fn(&Value) + Send + 'static) -> People {
+    pub fn start(server: &str, session: &str, account: &str, ui: Ui, said: impl Fn(&Value) + Send + 'static) -> People {
         let mut signal = Signal::connect(format!("{server}/people"), format!("shoof1, {session}"));
-        let (tx, waiting, known) = (signal.tx.clone(), Waiting::default(), Arc::new(Mutex::new(Known::default())));
+        let (tx, waiting, known) = (signal.tx.clone(), Waiting::default(), Arc::new(Mutex::new(Known { account: account.into(), ..Default::default() })));
         let (w, k) = (waiting.clone(), known.clone());
         let task = tokio::spawn(async move {
             while let Some(m) = signal.rx.recv().await {
@@ -84,6 +127,13 @@ impl People {
                 if m["t"] == "re" {
                     if let Some(answer) = m["n"].as_u64().and_then(|n| w.lock().unwrap().remove(&n)) {
                         let _ = answer.send(m);
+                    }
+                    continue;
+                }
+                if m["t"].as_str().is_some_and(|t| t.starts_with("letter") || t == "ring") {
+                    let news = k.lock().unwrap().news(&m);
+                    if let Some((event, v)) = news {
+                        ui(event, v);
                     }
                     continue;
                 }
@@ -244,5 +294,25 @@ mod test {
         assert!(k.hear(&json!({ "t": "person", "person": p("b", true) })) && k.friends.len() == 2);
         assert!(k.hear(&json!({ "t": "gone", "uid": "a".repeat(32) })) && k.show()["list"].as_array().unwrap().len() == 1);
         assert!(!k.hear(&json!({ "t": "kept" })));
+    }
+    #[test]
+    fn letters() {
+        let (a, b, x) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
+        let (ka, kb) = (secure::new_key(), secure::new_key());
+        let known = |me: &str, key: &str, other: &str, theirs: &str| {
+            let mut k = Known { account: key.into(), ..Default::default() };
+            k.hear(&json!({ "t": "hello", "you": { "uid": me }, "friends": [{ "uid": other, "handle": "h", "name": "n", "state": "friend", "pub": theirs }] }));
+            k
+        };
+        let (ala, bob) = (known(&a, &ka, &b, &secure::pair_public(&kb)), known(&b, &kb, &a, &secure::pair_public(&ka)));
+        let d = ala.seal("letter", &b, &json!({ "name": "سعد", "face": "", "text": "هلا" })).unwrap();
+        let m = json!({ "t": "letter", "with": a, "from": a, "at": 5, "d": d });
+        let (event, v) = bob.news(&m).unwrap();
+        assert!(event == "chat" && v["m"]["text"] == "هلا" && v["m"]["n"] == 5 && v["code"] == format!("@{a}"));
+        // One's own, on another device; and nobody can turn a letter around, or give it out as a call.
+        assert!(ala.news(&json!({ "t": "letter", "with": b, "from": a, "at": 5, "d": d })).unwrap().1["m"]["pid"] == a.as_str());
+        assert!(bob.news(&json!({ "t": "letter", "with": a, "from": b, "at": 5, "d": d })).is_none() && bob.news(&json!({ "t": "ring", "from": a, "d": d })).is_none());
+        assert!(ala.seal("letter", &x, &json!({})).is_none() && known(&a, &ka, &b, "").seal("letter", &b, &json!({})).is_none());
+        assert!(bob.letters(&a, None, &json!({ "more": true, "list": [{ "uid": a, "n": 1, "d": "?" }, { "uid": a, "n": 2, "d": d }] }))["list"].as_array().unwrap().len() == 1);
     }
 }

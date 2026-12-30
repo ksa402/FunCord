@@ -3,6 +3,9 @@ import { icon } from "./icons.js";
 import { dress, remember, small } from "./faces.js";
 import { rooms } from "./room.js";
 import { mates } from "./mates.js";
+import { folk } from "./folk.js";
+import { calls } from "./calls.js";
+import { COLOUR_NAMES, LOWEST, wanted } from "./voice.js";
 const { invoke } = window.__TAURI__.core;
 // Start and stop must reach the engine in the order they were asked for.
 let queue = Promise.resolve();
@@ -23,12 +26,17 @@ function toast(text) {
   $("toast").textContent = text; $("toast").classList.add("show");
   clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("show"), 4500);
 }
+// Something else is in front, such as a game: nothing here moves then, and the computer's strength goes to the call and the screens.
+addEventListener("blur", () => document.body.classList.add("resting")); addEventListener("focus", () => document.body.classList.remove("resting"));
+toast.away = () => $("toast").classList.remove("show"); $("toast").onclick = toast.away;
 function sure(title, text, yes, fn, bad) {
   $("sureTitle").textContent = title; $("sureText").textContent = text; $("sureYes").textContent = yes; $("sureYes").className = bad ? "danger" : "primary";
   $("sureYes").onclick = () => { $("sure").close(); fn(); }; $("sure").showModal();
 }
 // A press outside a window closes it, except where something typed would be lost.
 for (const d of all("dialog")) d.addEventListener("mousedown", (e) => { if (e.target !== d || d.querySelector("form")) return; const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); });
+// The words beside a box are only words: what is pressed is the box itself. In a menu the whole row is one button.
+document.addEventListener("click", (e) => { if (e.target.closest?.("label") && !e.target.closest("input,select,textarea,button,.at,#menu")) e.preventDefault(); }, true);
 for (const b of all(".closeBox")) b.onclick = () => b.closest("dialog").close();
 
 // Browsers report a movement also when the page changes beneath a resting mouse.
@@ -107,16 +115,42 @@ function choice(id, options, get, set, draw) {
   paint(); painters.push(paint);
 }
 const painters = [], el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
-async function setLang(to) { speak(to); await invoke("set_lang", { lang: to }); for (const p of painters) p(); showMode(); await renderHome(); room.reword(); if (document.body.dataset.view === "hello") enterHello(!$("helloForm").hidden); }
+async function setLang(to) { speak(to); await invoke("set_lang", { lang: to }); for (const p of painters) p(); showMode(); await renderHome(); room.reword(); call.reword(); who.paint(); if (document.body.dataset.view === "hello") enterHello(!$("helloForm").hidden); }
 for (const id of ["langChoice", "helloLang", "firstLang"]) choice(id, [["ar", "العربية"], ["en", "English"]], () => lang, setLang, (o) => [o[1]]);
 choice("themeChoice", [["dark", "dark", "#16171b", "#1f2126"], ["black", "black", "#000", "#17181b"], ["light", "light", "#dfe2e9", "#fff"]], () => document.documentElement.dataset.theme, (v) => { document.documentElement.dataset.theme = v; invoke("set_theme", { theme: v }); },
   (o) => { const i = document.createElement("i"); i.style.setProperty("--a", o[2]); i.style.setProperty("--b", o[3]); return [i, T(o[1])]; });
 choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); once = null; room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
 choice("camsChoice", [["", "camsUp"], ["below", "camsDown"]], () => stored("camPlace"), (v) => { stored("camPlace", v); room.camsChanged(); });
 choice("pingChoice", [["", "pAll"], ["mine", "pMine"], ["none", "pNone"]], () => stored("ping"), (v) => { stored("ping", v); room.pingChanged(); });
+const dockSize = () => { document.body.dataset.dock = stored("dockSize") || "s"; }; dockSize();
+choice("dockSize", [["s", "sizeS"], ["m", "sizeM"], ["l", "sizeL"]], () => stored("dockSize") || "s", (v) => { stored("dockSize", v); dockSize(); });
+// Whose messages stand on which side. Until it is chosen, one's own are where the language begins: right in Arabic, left in English.
+const sideOf = (who) => stored("side" + who) || ((who === "Mine") === (lang === "ar") ? "right" : "left"), sides = () => { $("chatRows").dataset.mine = sideOf("Mine"); $("chatRows").dataset.theirs = sideOf("Theirs"); };
+for (const [id, who] of [["sideMine", "Mine"], ["sideTheirs", "Theirs"]]) choice(id, [["right", "toRight"], ["left", "toLeft"]], () => sideOf(who), (v) => { stored("side" + who, v); sides(); }); painters.push(sides); sides();
+
+// ---- One's voice: when it passes, noise, and how it sounds ----
+const percent = (dB) => Math.max(0, Math.min(100, dB - LOWEST)) + "%"; let listening = false;
+function level(v) { if (v.failed) return void ($("cleanNote").textContent = T("cleanFailed")); const g = $("gate").style; g.setProperty("--now", percent(v.level)); if (wanted().limit === "auto") g.setProperty("--at", percent(v.limit)); $("gate").classList.toggle("open", v.open); }
+function voicePane() {
+  const w = wanted(), auto = w.limit === "auto", at = auto ? Number(stored("gateAt") || -50) : w.limit; $("gateAuto").checked = auto; $("gateAt").hidden = $("gateNow").hidden = auto; $("gateAt").value = at; $("gateNow").textContent = at <= LOWEST ? T("gateAll") : at + " dB"; $("gate").classList.toggle("auto", auto); if (!auto) $("gate").style.setProperty("--at", percent(at));
+  $("gateText").textContent = T(auto ? "gateAutoText" : "gateHandText"); $("clean").checked = w.clean; $("cleanNote").textContent = T("cleanText"); $("hearMe").setAttribute("aria-pressed", String(!!voicePane.hear)); $("hearMe").querySelector("span").textContent = T(voicePane.hear ? "hearStop" : "hearMe");
+}
+function voiceOpen(on) { if (on === listening) return; listening = on; voicePane.hear = false; if (on) { voicePane(); room.devices(level); } else room.listen(null); }
+$("gateAuto").onchange = () => { stored("gate", $("gateAuto").checked ? "" : "off"); voicePane(); room.revoice(); };
+$("gateAt").oninput = () => { stored("gateAt", $("gateAt").value); voicePane(); room.gateMoved(); }; $("gateAt").onchange = () => room.revoice();
+$("clean").onchange = () => { stored("clean", $("clean").checked ? "on" : ""); voicePane(); room.revoice(true); };
+const colours = () => { $("colour").replaceChildren(...["", ...COLOUR_NAMES].map((n) => Object.assign(el("option", T("colour" + (n || "None"))), { value: n }))); $("colour").value = wanted().colour; }; painters.push(colours, voicePane); colours();
+$("colour").onchange = () => { stored("colour", $("colour").value); room.revoice(); };
+$("hearMe").onclick = () => { voicePane.hear = !voicePane.hear; voicePane(); room.hear(voicePane.hear); };
+$("settings").addEventListener("close", () => voiceOpen(false));
+
+// ---- Private calls and messages ----
+function privatePane() { $("callsOn").checked = !stored("noCalls"); $("ringBusy").checked = stored("ringBusy") === "on"; $("lettersOn").checked = !friends.quiet(); $("lettersRow").hidden = !settings.signed; }
+$("callsOn").onchange = () => stored("noCalls", $("callsOn").checked ? "" : "1"); $("ringBusy").onchange = () => stored("ringBusy", $("ringBusy").checked ? "on" : "");
+$("lettersOn").onchange = async () => { const on = $("lettersOn").checked, r = await invoke("mate_quiet", { on: !on }).catch(() => null); if (!r?.ok) { $("lettersOn").checked = !on; toast(T("signSilent")); } };
 function openSettings(tab) {
   for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab; if (tab === "battery") battery();
-  if (tab === "voice") room.devices(); if (!$("settings").open) $("settings").showModal();
+  voiceOpen(tab === "voice"); if (tab === "profile") privatePane(); if (!$("settings").open) $("settings").showModal();
 }
 // What may end a call on a phone while another app is open: Android's battery saver, and the maker's own.
 const MAKERS = [["batHuawei", /huawei|honor/], ["batXiaomi", /xiaomi|redmi|poco/], ["batSamsung", /samsung/], ["batOppo", /oppo|realme|oneplus/], ["batVivo", /vivo|iqoo/]];
@@ -296,7 +330,10 @@ $("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode")
 $("joinPaste").onclick = async () => { $("joinCode").value = format(await invoke("clipboard", { text: null })); };
 
 // ---- Google, the username and friends ----
-const friends = mates({ invoke, $, all, toast, sure, stored, settings: () => settings, renderHome, enterHello, inRoom: () => room.inside(), menu: (...a) => room.actions(...a), tabbed: () => room.renderRooms(), started: () => { room.forgetPresence(); room.profile(); } });
+const call = calls({ invoke, $, toast, stored, settings: () => settings, room, format });
+const friends = mates({ deeds: (p) => who.deeds(p), call: call.start, letters: () => room.letters, talk: (uid) => room.talk(uid), invoke, $, all, toast, sure, stored, settings: () => settings, renderHome, enterHello, inRoom: () => room.inside(), menu: (...a) => room.actions(...a), tabbed: () => room.renderRooms(), started: () => { room.forgetPresence(); room.profile(); } });
+const who = folk({ invoke, $, toast, sure, settings: () => settings, room, friends, call: call.start, openSettings });
+room.onPeople((letters) => { if (letters) friends.paint(); who.paint(); }, { ...who, write: (k) => friends.write(k.mate.uid) }, friends.find);
 room.onAsk(friends.ask); room.onServer(() => friends.turn("rooms"));
 // Which of the first screens is needed: signing in, or the name (and username), or none.
 function enterHello(plain = false) {
@@ -345,7 +382,8 @@ const events = {
   chat: (v) => room.chat(v),
   update: updateNews,
   account: () => renderHome(),
-  people: (v) => friends.hear(v),
+  people: (v) => { friends.hear(v); who.paint(); if ($("settings").open) privatePane(); },
+  ring: (v) => call.hear(v),
   "signed-out": () => { toast(T("signedOut")); renderHome(); },
   "video-shape": ([key, w, h]) => { if (key) room.shaped(key, w / h); },
   "video-click": (key) => { if (key) room.clicked(key); },

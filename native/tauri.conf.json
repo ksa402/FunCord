@@ -1,7 +1,7 @@
 {
   "productName": "FunCord",
   "mainBinaryName": "FunCord",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "identifier": "app.funcord",
   "build": {
     "frontendDist": "ui"
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self' blob: mediastream:; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; media-src 'self' blob: mediastream:; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {

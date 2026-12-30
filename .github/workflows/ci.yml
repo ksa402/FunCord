@@ -46,4 +46,6 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: "~/.cargo/registry\nnative/target", key: "fast-${{ hashFiles('native/Cargo.lock') }}" }
       - run: cargo test --locked --profile fast --lib --features testing
+      - name: On time while something else takes the whole computer
+        run: cargo test --locked --profile fast --lib --features testing on_time_on_a_busy -- --ignored --nocapture
       - run: cargo build --locked --profile fast --features testing,tauri/custom-protocol --bins --examples

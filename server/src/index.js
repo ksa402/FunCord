@@ -63,12 +63,16 @@ const speaks = (request) => (request.headers.get("Sec-WebSocket-Protocol") || ""
 //
 // Text: every room has a chat of its own, and `chats` are places with nothing but one. Messages come sealed like the
 // names, are kept for good, and are told to everyone who has the program open. Versions before 3.6 hear nothing of them.
+//
+// Members: whoever saved the server is on its list, by the same sealed card, until they leave it, are banned, or an
+// admin takes them off. One member may ring another who has the program open; what the ringing says is sealed too.
 const MAX_MEMBERS = 100, MAX_IN_ROOM = 25, MAX_ROOMS = 50;
 const MAX_WATCHERS = 200, MAX_CARD = 800, MAX_BANS = 200;
 const PARTY_TTL = 365 * 24 * 3600 * 1000;
 const MAX_CHAT = 9_000, CHAT_PAGE = 50, CHATS_PER_DAY = 50_000, CHAT_SHARE = 5; // writes are counted for the whole account, a few at a time
 const RETURN = 20_000; // how long an empty room waits for the last one, whose connection broke
 const NOBODY = () => ({ owner: "", admins: [], bans: [], mutes: [], name: "", icon: "", rooms: [{ id: "main", d: "" }], chats: [{ id: "chat", d: "" }] }); // the name is sealed, like everyone's
+const MAX_LIST = 500, SEEN_AGAIN = 3600_000, RINGS_PER_MINUTE = 30;
 const HEX64 = /^[0-9a-f]{64}$/, sealed = (d) => (typeof d === "string" && d.length <= MAX_CARD ? d : "");
 export class Party extends DurableObject {
   constructor(ctx, env) {
@@ -79,7 +83,7 @@ export class Party extends DurableObject {
   }
   // ---- Text ----
   sql(q, ...a) {
-    if (!this.table) { this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chat (at TEXT, n INTEGER, pid TEXT, d TEXT, PRIMARY KEY (at, n)) WITHOUT ROWID"); this.table = true; }
+    if (!this.table) { this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS chat (at TEXT, n INTEGER, pid TEXT, d TEXT, PRIMARY KEY (at, n)) WITHOUT ROWID"); this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS members (pid TEXT PRIMARY KEY, d TEXT, seen INTEGER) WITHOUT ROWID"); this.table = true; }
     return this.ctx.storage.sql.exec(q, ...a);
   }
   // A message's number is the time it came, so numbers only grow and need no second list.
@@ -104,6 +108,23 @@ export class Party extends DurableObject {
       const one = this.sql("SELECT pid FROM chat WHERE at = ? AND n = ?", at, m.n).toArray()[0]; if (!one || (one.pid !== from.pid && !this.role(from.pid))) return;
       this.sql("DELETE FROM chat WHERE at = ? AND n = ?", at, m.n); this.heard = this.heard.filter((h) => h.told.n !== m.n || h.told.at !== at); this.last.delete(at); tell({ t: "chat-gone", at, n: m.n });
     }
+  }
+  // ---- Who belongs to the server, also while they are away ----
+  list() { return this.sql("SELECT pid, d FROM members ORDER BY seen DESC LIMIT ?", MAX_LIST).toArray(); }
+  tellWatchers(v, except) { const text = JSON.stringify(v); for (const x of this.open("watch", except)) x.send(text); }
+  // Written when somebody is new, changed what they show, or was not written down for an hour: every write is counted.
+  belongs(pid, d, changed) {
+    const now = Date.now(), old = this.sql("SELECT seen FROM members WHERE pid = ?", pid).toArray()[0]; if (old && !changed && old.seen > now - SEEN_AGAIN) return;
+    this.sql("INSERT OR REPLACE INTO members (pid, d, seen) VALUES (?, ?, ?)", pid, d, now);
+    if (!old) this.sql("DELETE FROM members WHERE pid IN (SELECT pid FROM members ORDER BY seen DESC LIMIT -1 OFFSET ?)", MAX_LIST);
+    this.tellWatchers({ t: "member", pid, d });
+  }
+  offList(pid) { if (this.sql("DELETE FROM members WHERE pid = ? RETURNING pid", pid).toArray().length) this.tellWatchers({ t: "member-gone", pid }); }
+  ring(ws, from, m) {
+    const now = Date.now(); from.rings = (from.rings || []).filter((t) => t > now - 60_000); if (from.rings.length >= RINGS_PER_MINUTE) return;
+    from.rings.push(now); ws.serializeAttachment(from); if (!/^[0-9a-f]{32}$/.test(m.pid) || typeof m.d !== "string" || m.d.length > 2000) return;
+    const there = this.open("watch", ws).filter((x) => x.deserializeAttachment().pid === m.pid); for (const x of there) x.send(JSON.stringify({ t: "ring", from: from.pid, d: m.d }));
+    if (!there.length) ws.send(JSON.stringify({ t: "ring", from: m.pid, away: true }));
   }
   // ---- Since when somebody is in a room: everyone inside carries it, so it ends with the last of them ----
   since(at, list) { const all = list.map((ws) => ws.deserializeAttachment()).filter((a) => a.at === at && a.since).map((a) => a.since); return all.length ? Math.min(...all) : 0; }
@@ -150,6 +171,7 @@ export class Party extends DurableObject {
     if (watching) {
       this.hello(server, pid);
       server.send(this.inside());
+      server.send(JSON.stringify({ t: "members", list: this.list() }));
       return accept(client);
     }
     if (pid && !this.room.owner) { this.room.owner = pid; await this.save(); }
@@ -208,7 +230,7 @@ export class Party extends DurableObject {
         ws.send(JSON.stringify({ t: "removed", ban: !!m.ban })); ws.close(4010, "removed");
         for (const other of this.members(ws, a.at)) other.send(JSON.stringify({ t: "leave", id: a.id, removed: true }));
       }
-      if (m.ban) this.tellRoles();
+      if (m.ban) { this.tellRoles(); if (pid) this.offList(pid); }
       this.news();
     } else if (m.t === "mute") {
       // Sound goes from one computer to the other, so it is the others' programs that stop playing this person.
@@ -259,9 +281,16 @@ export class Party extends DurableObject {
     try { m = JSON.parse(raw); } catch { return ws.close(4000, "bad message"); }
     if (m?.t === "card") {
       if (from.card === sealed(m.d)) return;
-      from.card = sealed(m.d); ws.serializeAttachment(from); return this.news();
+      const first = !from.card; from.card = sealed(m.d); ws.serializeAttachment(from);
+      if (from.pid && from.card && !from.left && this.ctx.getTags(ws).includes("watch")) this.belongs(from.pid, from.card, !first);
+      return this.news();
     }
     if (this.ctx.getTags(ws).includes("watch") && ["chat-get", "chat-send", "chat-drop"].includes(m?.t)) return this.chat(ws, from, m);
+    if (this.ctx.getTags(ws).includes("watch") && m?.t === "ring") return this.ring(ws, from, m);
+    if (this.ctx.getTags(ws).includes("watch") && m?.t === "member-drop") { // oneself, or by an admin somebody who is no admin
+      const pid = m.pid === undefined ? from.pid : m.pid; if (typeof pid !== "string" || (pid !== from.pid && (!this.role(from.pid) || this.role(pid)))) return;
+      if (pid === from.pid) { from.left = true; ws.serializeAttachment(from); } return this.offList(pid);
+    }
     // From outside, admins may arrange the rooms and carry people between them.
     if (this.ctx.getTags(ws).includes("watch") && !["move", "room-add", "room-name", "room-drop", "room-order", "icon", "name"].includes(m?.t)) return;
     if (typeof m?.t === "string") return this.command(from, m, ws);

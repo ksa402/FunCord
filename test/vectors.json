@@ -2,5 +2,13 @@
   "code": "B3K6-ZSQB-CEJ6-7G19",
   "room": "e8723b165402b7704e785d5dd58090cdfcd7dcc8f0a117a6d644ab4120c4ca4c",
   "proof": "0ea0201ee04cff064478bf2ede0187d9f6866df85a6986b0563294c86ccba19e",
-  "sealed": "8IxNahWaeHRsmEjff6st00ACa6I+THkpb6dXMZsSQ9qZoR7dYBPcawGrgDTFv7ESA+pzwD/jYLNyvRg4hz99"
+  "sealed": "8IxNahWaeHRsmEjff6st00ACa6I+THkpb6dXMZsSQ9qZoR7dYBPcawGrgDTFv7ESA+pzwD/jYLNyvRg4hz99",
+  "pair": {
+    "a": "B3K6-ZSQB-CEJ6-7G19-B3K6-ZSQB",
+    "b": "0000-1111-2222-3333-4444-5555",
+    "publicA": "f4773ef305657e9634a8b37fb3d1e7d20fe3de674333d75e4b6782972b08271c",
+    "publicB": "dabfc97ecdf88bddd02b15e7c6855a9166075d60c41c2028ec6c15e116c79236",
+    "room": "e734799b01a0baafdd8112728206e95848f5e47dc822250bc1287df360d7c6b0",
+    "sealed": "kr1l4Pe+p9hb0RGrc+UP7WbSlwuQjyif1XgxPCaMo+0biyGYMPRZa2DFxNkwrYQ="
+  }
 }

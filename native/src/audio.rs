@@ -86,6 +86,7 @@ pub struct Mode {
 pub fn capture(stop: Arc<AtomicBool>, mode: Mode, ui: crate::Ui, mut sink: impl FnMut(Arc<[u8]>, u64)) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        crate::pace::sound_thread();
         let mut error = 0;
         let encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &mut error);
         if encoder.is_null() {
@@ -191,6 +192,7 @@ type Packets = Receiver<(Arc<[u8]>, u64)>;
 pub fn play(rx: Packets, volume: Arc<AtomicU32>, stats: Arc<Stats>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        crate::pace::sound_thread();
         let mut error = 0;
         let decoder = opus_decoder_create(48000, 2, &mut error);
         if decoder.is_null() {

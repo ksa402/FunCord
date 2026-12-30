@@ -21,7 +21,22 @@ class Room {
   async unseal(context, text) { const b = from64(text); return JSON.parse(dec.decode(await S.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12), additionalData: enc.encode(context) }, this.key, b.subarray(12)))); }
   async proof(secret) { const k = await S.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return hexOf(await S.sign("HMAC", k, enc.encode(this.id))); }
 }
+// X25519 by hand: not every phone's browser has it yet. Used once for a friend and then remembered.
+const P = 2n ** 255n - 19n, mod = (x) => ((x % P) + P) % P, power = (b, e) => { let r = 1n; for (b = mod(b); e; e >>= 1n, b = (b * b) % P) if (e & 1n) r = (r * b) % P; return r; };
+const number = (b) => b.reduceRight((n, x) => (n << 8n) | BigInt(x), 0n);
+export function x25519(secret, point) {
+  const k = Uint8Array.from(secret), u = Uint8Array.from(point); k[0] &= 248; k[31] = (k[31] & 127) | 64; u[31] &= 127; const n = number(k), x1 = mod(number(u)); let x2 = 1n, z2 = 0n, x3 = x1, z3 = 1n, swap = 0n;
+  for (let t = 254n; t >= 0n; t--) {
+    const bit = (n >> t) & 1n; if (swap ^ bit) [x2, x3, z2, z3] = [x3, x2, z3, z2]; swap = bit; const A = x2 + z2, AA = (A * A) % P, B = mod(x2 - z2), BB = (B * B) % P, E = mod(AA - BB), DA = mod((x3 - z3) * A), CB = mod((x3 + z3) * B);
+    x3 = mod((DA + CB) ** 2n); z3 = mod(x1 * (DA - CB) ** 2n); x2 = (AA * BB) % P; z2 = mod(E * (AA + 121665n * E));
+  }
+  if (swap) [x2, z2] = [x3, z3]; let r = (x2 * power(z2, P - 2n)) % P; return Uint8Array.from({ length: 32 }, () => { const b = Number(r & 255n); r >>= 8n; return b; });
+}
+const pairSecret = (account) => hkdf(clean(account), "shoof-pair-v1", "secret"), pairs = new Map(), BASE = Uint8Array.from({ length: 32 }, (_, i) => (i ? 0 : 9));
 export const secure = {
+  /// What friends need to seal something for this account, and the seal of the two. See native/src/secure.rs.
+  pairPublic: async (account) => { const k = "=" + account; if (!pairs.has(k)) pairs.set(k, hexOf(x25519(await pairSecret(account), BASE))); return pairs.get(k); },
+  async pair(account, theirs) { const k = account + theirs; if (!pairs.has(k)) { const s = secure.isHex(theirs, 64) && x25519(await pairSecret(account), Uint8Array.from(theirs.match(/../g), (h) => parseInt(h, 16))); pairs.set(k, s && s.some(Boolean) ? await Room.make(hexOf(s), "shoof-pair-v1") : null); } return pairs.get(k); },
   random: (n) => hexOf(bytes(n)), hash: async (t, n = 16) => hexOf(await S.digest("SHA-256", enc.encode(t))).slice(0, n), isHex: (t, n) => typeof t === "string" && t.length === n && /^[0-9a-f]+$/.test(t),
   newCode: () => secure.format(letters(bytes(16))), newKey: () => secure.format(letters(bytes(24))), isCode: (t) => valid(t, 16), isKey: (t) => valid(t, 24), hostOf,
   usual(host, came) { usual = host; cameWith = came; },

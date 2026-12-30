@@ -12,7 +12,7 @@ async fn main() {
     };
     println!("session {}", json!({ "you": new["you"], "picture": new["picture"] }));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-    let me = people::People::start(&server, new["token"].as_str().unwrap(), Arc::new(move |e, v| if e == "people" { let _ = tx.send(v); }), |m| if m.is_null() { println!("ended") });
+    let me = people::People::start(&server, new["token"].as_str().unwrap(), "", Arc::new(move |e, v| if e == "people" { let _ = tx.send(v); }), |m| if m.is_null() { println!("ended") });
     let _ = rx.recv().await;
     println!("handle {}", me.asker().ask(json!({ "t": "me", "handle": "from_app" })).await.unwrap_or_default()["ok"]);
     println!("asked {}", me.asker().ask(json!({ "t": "ask", "handle": "khalid" })).await.unwrap_or_default()["ok"]);

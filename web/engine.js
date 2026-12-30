@@ -19,7 +19,7 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(s));
 const edit = (f) => { f(s); save(); changed(); };
 const know = () => secure.usual(s.usual || s.server, !!s.usual);
 const home = () => secure.server("@" + s.server);
-const card = (code) => ({ name: s.name, face: s.hidden.includes(code) ? "" : s.faceKey });
+const card = (code) => ({ name: s.name, handle: s.session ? s.handle : "", face: s.hidden.includes(code) ? "" : s.faceKey });
 const short = (t) => [...String(t ?? "").replace(/\p{Cc}/gu, "").trim()].slice(0, 32).join("") || "بدون اسم";
 const mark = () => secure.hash(JSON.stringify(vault.content(s)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- Rooms: see native/src/party.rs ----
 const open = async (room, x, context = "card") => (x ? room.unseal(context, x).catch(() => null) : null);
 async function readable(room, list) {
-  return Promise.all((Array.isArray(list) ? list : []).map(async (x) => { const v = (await open(room, x.d)) || {}; return { ...v, name: short(v.name), face: secure.isHex(v.face, 32) ? v.face : "", pid: x.pid, at: x.at }; }));
+  return Promise.all((Array.isArray(list) ? list : []).map(async (x) => { const v = (await open(room, x.d)) || {}; return { ...v, name: short(v.name), face: secure.isHex(v.face, 32) ? v.face : "", handle: /^[a-z0-9._]{3,20}$/.test(v.handle) ? v.handle : "", pid: x.pid, at: x.at }; }));
 }
 const named = async (room, d) => { const v = await open(room, d, "name"); return typeof v?.name === "string" ? short(v.name) : ""; };
 const allNamed = (room, list) => Promise.all((Array.isArray(list) ? list : []).map(async (x) => ({ id: x.id, name: await named(room, x.d), since: x.since ?? null })));
@@ -65,12 +65,17 @@ async function watch(code) {
   const tell = async () => w.signal.send({ t: "card", d: await room.seal("card", card(code)) }); w.tell = tell;
   w.arrange = async ({ name, ...m }) => w.signal.send(name === undefined ? m : { ...m, d: await room.seal("name", { name }) });
   let me = null; w.write = async ({ at, key, text }) => { if (me) w.signal.send({ t: "chat-send", at, k: key, d: await room.seal(chatContext(at, me), { ...card(code), text: [...text].slice(0, 2000).join("") }) }); };
+  w.ring = async ({ pid, v }) => { if (me) w.signal.send({ t: "ring", pid, d: await room.seal(`ring>${me}>${pid}`, v) }); };
   const start = () => {
     me = null; w.signal = new Signal(() => `${secure.server(code)}/peek/${room.id}/${hex(16)}`, pass, async (m) => {
       if (w.over) return;
       if (m.t === "fatal") w.again = setTimeout(start, 300_000); // perhaps the ban is lifted by then
       else if (m.t === "hello") { me = m.you; ui("presence", { code, role: m.role }); await tell(); }
       else if (m.t === "removed") ui("presence", { code, banned: true });
+      else if (m.t === "members") ui("presence", { code, members: await readable(room, m.list) });
+      else if (m.t === "member") ui("presence", { code, member: (await readable(room, [m]))[0] });
+      else if (m.t === "member-gone") ui("presence", { code, gone: m.pid });
+      else if (m.t === "ring") { const v = m.away ? null : await open(room, m.d, `ring>${m.from}>${me}`); if (v || m.away) ui("ring", { code, pid: m.from, ...(m.away ? { away: true } : { v }) }); }
       else if (m.t === "inside") {
         const people = await readable(room, m.people), seen = new Set([me, ...people.map((p) => p.pid)]), online = (await readable(room, m.online)).filter((p) => !seen.has(p.pid) && seen.add(p.pid));
         ui("presence", { code, name: await named(room, m.name), icon: await named(room, m.icon), rooms: await places(room, m.rooms), chats: await allNamed(room, m.chats), last: m.last, now: m.now, you: me, people, online });
@@ -115,25 +120,36 @@ async function keepAccount() {
 let again = false;
 
 // ---- Google, the username and friends: see native/src/people.rs ----
-let people = null; const known = { handle: "", list: [], connected: false }, waiting = new Map(); let asked = 0;
-const person = (v) => { const t = (k, n) => String(v?.[k] ?? "").replace(/\p{Cc}/gu, "").slice(0, n), uid = t("uid", 32); return secure.isHex(uid, 32) ? { uid, handle: t("handle", 20), name: t("name", 32), face: secure.isHex(v.face, 32) ? v.face : "", state: t("state", 6), online: v.online === true } : null; };
+let people = null; const known = { handle: "", uid: null, quiet: false, turn: 0, list: [], connected: false }, waiting = new Map(); let asked = 0;
+const person = (v) => { const t = (k, n) => String(v?.[k] ?? "").replace(/\p{Cc}/gu, "").slice(0, n), uid = t("uid", 32); return secure.isHex(uid, 32) ? { uid, handle: t("handle", 20), name: t("name", 32), face: secure.isHex(v.face, 32) ? v.face : "", state: t("state", 6), online: v.online === true, pub: t("pub", 64), last: Number(v.last) || 0 } : null; };
 function ask(m, via = people) {
   if (!via) return Promise.reject("out"); const n = ++asked;
   return new Promise((ok, no) => { waiting.set(n, ok); via.send({ ...m, n }); setTimeout(() => { if (waiting.delete(n)) no("silent"); }, 8000); });
 }
 const tell = (m) => { if (people) ask(m).catch(() => {}); };
 const tellMe = () => { if (s.session && s.name) tell({ t: "me", name: s.name, face: s.faceKey }); };
+// Letters between two friends, and ringing: sealed for the two of them, for their kind and direction.
+const sealWith = async (uid) => { const f = known.list.find((f) => f.uid === uid && f.state === "friend"); return f?.pub ? secure.pair(s.account, f.pub) : null; };
+const forMate = async (kind, to, v) => (await sealWith(to))?.seal(`${kind}>${known.uid}>${to}`, v) ?? null;
+async function fromMate(kind, by, from, d) { if (![by, known.uid].includes(from)) return null; const r = await sealWith(by); return r ? r.unseal(`${kind}>${from}>${from === known.uid ? by : known.uid}`, d).catch(() => null) : null; }
+async function letter(by, { uid, n, d }) { const v = await fromMate("letter", by, uid, d); return typeof v?.text === "string" ? { n, pid: uid, name: short(v.name), face: secure.isHex(v.face, 32) ? v.face : "", text: v.text.slice(0, 4000) } : null; }
+async function mateNews(m) {
+  if (m.t === "letter") { const v = await letter(m.with, { uid: m.from, n: m.at, d: m.d }); if (v) ui("chat", { code: "@" + m.with, at: "dm", t: "chat", k: m.k, m: v }); }
+  else if (m.t === "letter-gone") ui("chat", { code: "@" + m.with, at: "dm", t: "chat-gone", n: m.at });
+  else { const v = await fromMate("ring", m.from, m.from, m.d); if (v) ui("ring", { uid: m.from, v }); }
+}
 function meet() {
-  people?.stop(); people = null; Object.assign(known, { handle: "", list: [], connected: false }); if (!s.session) return;
-  const mine = people = new Signal(() => home() + "/people", ["shoof1", s.session], (m) => {
-    if (people !== mine) return;
+  people?.stop(); people = null; Object.assign(known, { handle: "", uid: null, quiet: false, list: [], connected: false }); if (!s.session) return;
+  const mine = people = new Signal(() => home() + "/people", ["shoof1", s.session], async (m) => {
+    if (people !== mine) return; if (["letter", "letter-gone", "ring"].includes(m.t)) return mateNews(m);
     if (m.t === "fatal") { edit((s) => { s.session = ""; }); people = null; return ui("signed-out", null); }
     if (m.t === "re") { waiting.get(m.n)?.(m); return waiting.delete(m.n); }
-    if (m.t === "hello") { known.connected = true; known.list = (m.friends || []).map(person).filter(Boolean); }
+    if (m.t === "hello") { known.connected = true; known.turn++; known.list = (m.friends || []).map(person).filter(Boolean); }
     if (m.t === "person") { const p = person(m.person); if (!p) return; const i = known.list.findIndex((f) => f.uid === p.uid); if (i < 0) known.list.push(p); else known.list[i] = p; }
     if (m.t === "gone") known.list = known.list.filter((f) => f.uid !== m.uid);
     if (m.t === "hello" || m.t === "me") {
-      known.handle = s.handle = m.you?.handle || ""; const same = m.you?.name === s.name && m.you?.face === s.faceKey, mine = s.name && s.untold; if (same) s.untold = false; save();
+      known.handle = s.handle = m.you?.handle || ""; known.uid = m.you?.uid || null; known.quiet = m.you?.quiet === true; const same = m.you?.name === s.name && m.you?.face === s.faceKey, mine = s.name && s.untold; if (same) s.untold = false; save();
+      if (m.t === "hello") secure.pairPublic(s.account).then((pub) => { if (pub !== m.you?.pub) tell({ t: "me", pub }); });
       if (m.t === "hello" && !same && mine) tellMe();
       if (m.t === "hello" || !same) { look = true; changed(); } ui("account", null);
     }
@@ -243,6 +259,11 @@ const commands = {
     const a = await ask(m); if (what === "handle" && a.ok) edit((s) => { s.handle = value; }); return a;
   },
   people_now: () => structuredClone(known),
+  async mate_write({ uid, key, text }) { const d = await forMate("letter", uid, { name: s.name, face: s.faceKey, text: [...text].slice(0, 2000).join("") }); return d ? ask({ t: "letter", uid, k: key, d }) : { ok: false, why: "old" }; },
+  async mate_letters({ uid, before }) { const a = await ask({ t: "letter-get", uid, before }); if (a.ok) ui("chat", { code: "@" + uid, at: "dm", t: "chat-log", before: before ?? null, more: a.more, first: a.list[0]?.n, list: (await Promise.all(a.list.map((x) => letter(uid, x)))).filter(Boolean) }); },
+  mate_drop: ({ uid, n }) => ask({ t: "letter-drop", uid, at: n }), mate_quiet: ({ on }) => ask({ t: "me", quiet: on }),
+  async mate_ring({ uid, v }) { const d = await forMate("ring", uid, v); return d ? ask({ t: "ring", uid, d }) : { ok: false, why: "old" }; },
+  member_ring: ({ code, ...m }) => watches.get(code)?.ring?.(m), call_light() {},
   account_key: () => secure.invite(secure.on(s.account, s.server)), invite: ({ code }) => secure.invite(code),
   open_guide: () => { const at = "https://github.com/ksa402/FunCord/blob/main/docs/" + (s.lang === "en" ? "self-hosting.md" : "self-hosting.ar.md"); if (native) native.browse(at); else window.open(at, "_blank", "noopener"); },
   async account_use({ key }) {
@@ -281,7 +302,7 @@ const commands = {
   camera_took() {}, watch_rooms() { watchRooms(); publish(); },
   room_rename: ({ code, name }) => edit((s) => { for (const r of s.rooms) if (r.code === code) r.name = name.trim().slice(0, 32); }),
   room_save({ code, name }) { code = secure.format(code); edit((s) => { s.rooms = [{ code, name: name.trim().slice(0, 32) }, ...s.rooms.filter((r) => !secure.same(r.code, code))]; }); watchRooms(); publish(); },
-  room_forget({ code }) { edit((s) => { s.rooms = s.rooms.filter((r) => !secure.same(r.code, code)); }); watchRooms(); },
+  room_forget({ code }) { const w = [...watches].find(([c]) => secure.same(c, code)); if (w) { watches.delete(w[0]); w[1].arrange?.({ t: "member-drop" }); setTimeout(w[1].stop, 1500); } edit((s) => { s.rooms = s.rooms.filter((r) => !secure.same(r.code, code)); }); watchRooms(); },
   own_tile({ id }) { if (!host || !inside) throw "not sharing"; if (!host.stream) throw "no view"; const t = new Tile(id); t.show(host.stream); inside.tiles.set(id, t); },
   tile_open({ id, code, volume, fast }) {
     if (!secure.isCode(code)) throw "code"; if (!inside) throw "no room"; const t = new Tile(id); inside.tiles.set(id, t);

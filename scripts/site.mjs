@@ -8,7 +8,7 @@ rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true 
 cpSync(join(root, "native/ui"), out, { recursive: true }); cpSync(join(root, "web"), out, { recursive: true });
 const swap = (text, ...pairs) => pairs.reduce((t, [a, b]) => { if (t.split(a).length !== 2) throw new Error("not found once: " + a); return t.replace(a, () => b); }, text);
 // Other people's servers may be anywhere, so connections may go to any address, but only encrypted; scripts come from here alone.
-const csp = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: ws://127.0.0.1:*; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'";
+const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' wss: ws://127.0.0.1:*; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'";
 writeFileSync(join(out, "index.html"), swap(read("native/ui/index.html"),
   ["<title>FunCord</title>", `<title>FunCord</title>
 <meta http-equiv="Content-Security-Policy" content="${csp}">

@@ -22,6 +22,7 @@ fn readable(room: &Room, list: &Value) -> Vec<Value> {
         if !v["face"].as_str().is_some_and(crate::vault::is_face_key) {
             v["face"] = "".into();
         }
+        v["handle"] = v["handle"].as_str().filter(|h| (3..=20).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._".contains(&b))).unwrap_or("").to_string().into();
         v["pid"] = x["pid"].clone();
         v["at"] = x["at"].clone();
         v
@@ -171,6 +172,7 @@ enum Ask {
     Show(Value),
     Arrange(Value),
     Write { at: String, key: String, text: String },
+    Ring { pid: String, v: Value },
 }
 
 /// Looks at a saved room from outside: who is in it, and who else has the program open.
@@ -196,6 +198,10 @@ impl Watch {
     /// A message for everyone in the server. `key`: by which the page knows it again.
     pub fn write(&self, at: String, key: String, text: String) {
         let _ = self.name.send(Ask::Write { at, key, text });
+    }
+    /// Something only one member hears, on every device where the program is open: that somebody calls, or the answer.
+    pub fn ring(&self, pid: String, v: Value) {
+        let _ = self.name.send(Ask::Ring { pid, v });
     }
 }
 
@@ -227,6 +233,10 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                             let Some(pid) = me.as_str() else { continue }; // not connected yet: the page offers to send it again
                             json!({ "t": "chat-send", "at": at, "k": key, "d": room.seal(&chat_context(&at, pid), &json!({ "name": card["name"], "face": card["face"], "text": text })) })
                         }
+                        Ask::Ring { pid, v } => {
+                            let Some(me) = me.as_str() else { continue };
+                            json!({ "t": "ring", "pid": pid, "d": room.seal(&format!("ring>{me}>{pid}"), &v) })
+                        }
                     });
                 }
                 m = signal.rx.recv() => match m {
@@ -241,6 +251,17 @@ async fn watch(server: String, code: String, passport: String, mut card: Value, 
                         let mut online = readable(&room, &m["online"]);
                         online.retain(|p| !seen.contains(&p["pid"]) && { seen.push(p["pid"].clone()); true });
                         ui("presence", json!({ "code": code, "name": room_name(&room, &m["name"]), "icon": room_name(&room, &m["icon"]), "rooms": places(&room, &m["rooms"]), "chats": named(&room, &m["chats"]), "last": m["last"], "now": m["now"], "you": me, "people": people, "online": online }));
+                    }
+                    Some(Incoming::Message(m)) if m["t"] == "members" => ui("presence", json!({ "code": code, "members": readable(&room, &m["list"]) })),
+                    Some(Incoming::Message(m)) if m["t"] == "member" => ui("presence", json!({ "code": code, "member": readable(&room, &json!([m]))[0] })),
+                    Some(Incoming::Message(m)) if m["t"] == "member-gone" => ui("presence", json!({ "code": code, "gone": m["pid"] })),
+                    Some(Incoming::Message(m)) if m["t"] == "ring" => {
+                        let from = m["from"].as_str().unwrap_or("");
+                        if m["away"] == true {
+                            ui("ring", json!({ "code": code, "pid": from, "away": true }));
+                        } else if let Some(v) = m["d"].as_str().and_then(|d| room.unseal(&format!("ring>{from}>{}", me.as_str()?), d).ok()) {
+                            ui("ring", json!({ "code": code, "pid": from, "v": v }));
+                        }
                     }
                     Some(Incoming::Message(m)) if m["t"] == "removed" => ui("presence", json!({ "code": code, "banned": true })),
                     Some(Incoming::Message(m)) => {

@@ -37,7 +37,7 @@ The tests with real copies need a backend: `FUNCORD_USUAL=wss://YOUR-ADDRESS`. T
 
 1. Change `version` in `native/tauri.conf.json` and `native/Cargo.toml`, and add a section to `CHANGELOG.md`.
 2. If `server/` changed, deploy the backend first. It must keep working with the previous version of the program.
-3. Push, then push a tag: `git tag v3.6.0; git push origin v3.6.0`. The workflow builds, signs and publishes; installed copies find it by themselves.
+3. Push, then push a tag: `git tag v3.7.0; git push origin v3.7.0`. The workflow builds, signs and publishes; installed copies find it by themselves.
 4. Run **Update check** by hand in Actions: it installs an older copy and waits for it to become the new one.
 
 The update key and the Android key live only in the repository's secrets and with the owner. Without them no installed copy accepts an update, so they must be kept safe.

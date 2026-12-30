@@ -61,6 +61,12 @@ fn ancestors(pid: u32, all: &HashMap<u32, Process>, born: &impl Fn(u32) -> Optio
     line
 }
 
+/// This process and everything it started, such as the page's processes.
+pub fn family() -> Vec<u32> {
+    let (all, us) = (processes(), std::process::id());
+    all.keys().copied().filter(|p| *p == us || ancestors(*p, &all, &born).contains(&us)).collect()
+}
+
 /// Which programs to capture. Capturing one includes everything it started, so none may be the ancestor of
 /// one that is left out, and none may be counted twice.
 fn choose(sounding: &[u32], all: &HashMap<u32, Process>, us: Option<u32>, no_voice: bool, born: impl Fn(u32) -> Option<u64>) -> HashSet<u32> {

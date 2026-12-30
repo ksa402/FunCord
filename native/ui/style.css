@@ -29,7 +29,7 @@ input:not([type]),input[type=text],select { width:100%; min-width:0; min-height:
 input:not([type]):focus,input[type=text]:focus { outline:0; border-color:var(--accentText); } ::placeholder { color:var(--muted); opacity:.8; }
 select { cursor:pointer; } option { background:var(--main); }
 input[type=range] { accent-color:var(--accent); }
-.switch { display:flex !important; align-items:center; gap:14px; justify-content:space-between; cursor:pointer; }
+.switch { display:flex !important; align-items:center; gap:14px; justify-content:space-between; }
 .switch input { appearance:none; flex:none; width:44px; height:26px; margin:0; border-radius:13px; background:var(--raise2); cursor:pointer; transition:background var(--calm); } .switch input::before { content:""; display:block; width:20px; height:20px; margin:3px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0005; transition:translate var(--calm) var(--spring); }
 .switch input:checked { background:var(--accent); } .switch input:checked::before { translate:18px 0; } [dir=rtl] .switch input:checked::before { translate:-18px 0; } .switch input:disabled { opacity:.4; }
 .row { display:flex; gap:10px; align-items:center; } .end { justify-content:flex-end; margin-top:24px; }
@@ -73,7 +73,7 @@ body:not([data-view=room]) :is(#roomCopy,#manageButton,#shareInfo) { display:non
 .mate { --s:36px; display:flex; align-items:center; gap:10px; min-height:52px; padding:0 8px; border-radius:14px; transition:background var(--quick); } .mate:hover { background:var(--lift); } .mate.away .av { opacity:var(--away); }
 .dotted { position:relative; display:flex; } .mate.on .dotted::after { content:""; position:absolute; bottom:-1px; inset-inline-end:-1px; width:11px; height:11px; border-radius:50%; background:#3ecf7a; box-shadow:0 0 0 3px var(--base); }
 .two { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.35; text-align:start; } .two b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .two small { overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12.5px; font-weight:400; text-align:start; } .two small:empty { display:none; } [dir=rtl] .two small[dir=ltr] { text-align:right; }
-.mate .dots { opacity:0; } .mate:hover .dots,.mate .dots:focus-visible { opacity:1; } .mate .yes { color:var(--accentText); } .mate .bare { width:32px; min-height:32px; } .mate .bare:hover { background:var(--raise2); }
+.mate :is(.dots,.callIt) { opacity:0; } .mate:is(:hover,:focus-visible) :is(.dots,.callIt),.mate :is(.dots,.callIt):focus-visible { opacity:1; } .mate .yes { color:var(--accentText); } .mate .bare { width:32px; min-height:32px; } .mate .bare:hover { background:var(--raise2); }
 #frame > main { flex:1; min-width:0; background:var(--main); border-start-start-radius:18px; overflow:hidden; } [data-theme=black] #frame > main { border:solid var(--line); border-width:1px 0 0; border-inline-start-width:1px; } .noSide #frame > main { border-start-start-radius:0; } .full #frame > main { border:0; border-radius:0; }
 #frame > main:not(#room,#watch) { animation:rise var(--calm) var(--out); } @keyframes rise { from { opacity:0; translate:0 10px; } }
 
@@ -96,7 +96,7 @@ body:not([data-view=room]) :is(#roomCopy,#manageButton,#shareInfo) { display:non
 #lobby .row { margin-top:12px; } #lobbyOnline { --s:28px; margin-top:26px; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px 16px; color:var(--muted); font-size:14px; } #lobbyOnline > span { display:flex; align-items:center; gap:7px; }
 .ways { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px; } .way { flex-direction:column; gap:2px; width:230px; padding:24px 16px; border-radius:18px; } .way .i { width:30px; height:30px; margin-bottom:10px; color:var(--accentText); } .way b { font-size:16.5px; } .way small { color:var(--muted); font-size:13.5px; font-weight:400; }
 
-/* In a room: pictures, people below them, and the buttons floating over the pictures. */
+/* In a room: pictures, people below them, and the buttons last. They never lie over a picture. */
 #room { container-type:inline-size; position:relative; display:flex; flex-direction:column; }
 #grid { position:relative; flex:1; min-height:0; margin:10px; } .noPictures #grid { display:none; } .quietBars #grid,.solo #grid { margin:0; }
 .tile { position:absolute; background:var(--base); border-radius:14px; overflow:hidden; } [data-theme=black] .tile { background:var(--raise); } .tile.shown { background:#000; } :is(.solo,.quietBars) .tile { border-radius:0; background:#000; } .solo,.solo #frame > main { background:#000; }
@@ -123,8 +123,8 @@ video.blank { opacity:0; } .person .box::before { content:""; position:absolute;
 #dock button { flex-direction:column; gap:3px; min-width:84px; min-height:54px; padding:0 8px; font-size:12px; border-radius:15px; background:none; color:var(--muted); } #dock button:hover { background:var(--raise2); color:var(--text); } #dock .i { width:22px; height:22px; } #dock button span { white-space:nowrap; } #dock > i { width:1px; height:28px; margin:0 4px; background:var(--line); }
 #dock .on { color:var(--accentText); } #dock #shareButton.on { background:var(--accent); color:var(--ink); } #dock .off { color:var(--danger2); } #dock #roomLeave { background:var(--danger); color:#fff; } #dock #roomLeave:hover { background:var(--danger2); }
 .swap .i { animation:swap .28s var(--spring); } @keyframes swap { from { scale:.5; opacity:0; } }
-.float #dock { position:absolute; left:50%; bottom:calc(var(--below,0px) + 46px); margin:0; translate:-50% 0; z-index:1; transition:translate .26s var(--out),visibility 0s; } .float.dockAway #dock { translate:-50% calc(100% + 60px); visibility:hidden; transition:translate .2s ease-in,visibility 0s .2s; }
-.solo #room { background:#000 !important; } .solo :is(#side,#dock,#closed,#people),.quietBars :is(#side,#closed,#people) { display:none; }
+.float #dock { transition:translate .26s var(--out),visibility 0s; } .float.dockAway #dock { translate:0 calc(100% + 14px); visibility:hidden; transition:translate .2s ease-in,visibility 0s .2s; }
+.solo #room { background:#000 !important; } .solo :is(#side,#dock,#closed,#people),.quietBars :is(#side,#closed,#people,#dock) { display:none; }
 
 #dock .pair { display:flex; } #dock .chev { min-width:24px; width:24px; padding:0; margin-inline-start:-4px; } #dock .chev .i { width:16px; height:16px; } #deafButton.off { color:var(--danger2); } body:not([data-view=room]) #deafButton { display:none; }
 #menu hr { width:calc(100% - 16px); height:1px; margin:5px 8px; border:0; background:var(--line); } .device { min-height:52px; } .device small { white-space:normal !important; } .top:not(:has(.dots)) { padding-inline-end:10px; } .device .i { flex:none; width:18px; height:18px; } .device b { font-weight:500; } #menu .switch { min-height:42px; display:flex; justify-content:space-between; padding:0 10px; color:var(--text); font-size:14.5px; } #menu [aria-checked=false] .i { visibility:hidden; } #menu [aria-checked=true] .i { color:var(--accentText); } #menu .act span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -181,7 +181,7 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 #bar { position:absolute; inset:auto 0 0; display:flex; align-items:center; gap:14px; padding:10px 14px; background:var(--base); } #stats { flex:1; color:var(--muted); font-size:13px; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; } .volume { display:flex; align-items:center; gap:8px; }
 
 /* Narrow windows: the rooms slide over the page, and what does not fit moves into a menu. */
-#dockMore { display:none !important; } .label.up { inset:8px 8px auto; } .label.tight { visibility:hidden; }
+#dockMore { display:none !important; }
 @media (max-height:520px) { body:not(.noPictures) #people { display:none; } } /* the screens come first */
 @media (max-width:860px) {
   .columns,.hostGrid { grid-template-columns:1fr; } #titleBar .soft span { display:none; } #titleBar .soft { padding:0 9px; } #frame { position:relative; }
@@ -195,6 +195,10 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 }
 @media (max-width:480px) { .ways,.choices { grid-template-columns:1fr; } .way { width:min(280px,80vw) !important; padding:16px; } .profile { flex-direction:column; align-items:stretch; } .profile .facePick { align-self:center; } #signedPane .row { flex-wrap:wrap; } #lobby .row { flex-wrap:wrap; justify-content:center; } }
 @media (prefers-reduced-motion:reduce) { *,::before,::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } .spinner { animation-duration:3s !important; } }
+/* The button bar in three sizes. A finger needs more than a mouse, so on a touch screen none is lower than 46 pixels. */
+[data-dock=m] #dock { gap:3px; padding:5px; border-radius:17px; } [data-dock=m] #dock button { min-width:70px; min-height:46px; padding:0 6px; gap:2px; font-size:11.5px; border-radius:13px; } [data-dock=m] #dock .i { width:19px; height:19px; } [data-dock=m] #dock > i { height:24px; }
+[data-dock=s] #dock { gap:2px; padding:4px; border-radius:14px; } [data-dock=s] #dock button { min-width:58px; min-height:38px; padding:0 5px; gap:1px; font-size:10.5px; line-height:1.35; border-radius:11px; } [data-dock=s] #dock .i { width:17px; height:17px; } [data-dock=s] #dock > i { height:20px; margin:0 3px; } :is([data-dock=s],[data-dock=m]) #dock .chev { min-width:20px; width:20px; padding:0; } :is([data-dock=s],[data-dock=m]) #dock .chev .i { width:14px; height:14px; }
+@media (hover:none) { :is([data-dock=s],[data-dock=m]) #dock button { min-height:46px; } }
 @container (max-width:620px) { #dock :is(#peopleButton,#roomFull),#dock > i:first-of-type { display:none; } #dock #dockMore { display:inline-flex !important; } #dock button:not(.chev) { min-width:62px; } }
 @container (max-width:470px) { #dock button { min-width:50px; min-height:46px; } #dock button span,#dock .chev { display:none; } }
 .tile { container:tile / inline-size; } @container tile (max-width:340px) { .label span { display:none; } }
@@ -215,7 +219,7 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 #chat header { flex:none; display:flex; align-items:center; gap:9px; min-height:52px; padding:0 14px; border-bottom:1px solid var(--line); } #chatIcon { display:flex; color:var(--muted); } #chatName { flex:1; min-width:0; font-size:16px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:start; }
 #chatList { flex:1; min-height:0; overflow:auto; overflow-anchor:none; padding:10px 0; scrollbar-width:thin; display:flex; flex-direction:column; outline-offset:-3px; } #chatRows { margin-top:auto; } #chatRows .note { padding:14px 18px; text-align:center; font-size:14px; color:var(--muted); }
 .msg { --s:38px; position:relative; display:grid; grid-template-columns:38px minmax(0,1fr); gap:0 12px; padding:2px 16px; } .msg.first { margin-top:12px; padding-top:4px; } .msg:hover { background:color-mix(in srgb,var(--raise) 45%,transparent); } .msg > time { align-self:start; font-size:10.5px; line-height:24px; color:var(--muted); opacity:0; text-align:center; white-space:nowrap; } .msg:hover > time { opacity:1; }
-.by { display:flex; align-items:baseline; gap:8px; min-width:0; } .by b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .by time { flex:none; font-size:12px; color:var(--muted); } .say { max-width:72ch; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; cursor:text; line-height:1.6; } html[dir=rtl] :is(.say,#chatName) { text-align:right; } html[dir=ltr] :is(.say,#chatName) { text-align:left; } .say.large { font-size:32px; line-height:1.35; } .say a { color:var(--accentText); }
+.by { display:flex; align-items:baseline; gap:8px; min-width:0; } .by b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .by time { flex:none; font-size:12px; color:var(--muted); } .say { max-width:72ch; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; cursor:text; line-height:1.6; } html[dir=rtl] #chatName { text-align:right; } html[dir=ltr] #chatName { text-align:left; } .say.large { font-size:32px; line-height:1.35; } .say a { color:var(--accentText); }
 .msg .dots { position:absolute; top:-4px; inset-inline-end:14px; background:var(--raise2); opacity:0; } .msg:hover .dots,.msg .dots:focus-visible { opacity:1; } .msg.sent .say { opacity:.55; } .msg.failed .say { opacity:1; } .msg .link { padding:0; color:var(--danger2); font-size:13px; }
 .day { display:flex; align-items:center; gap:12px; margin:16px 16px 4px; color:var(--muted); font-size:12.5px; } .day::before,.day::after { content:""; flex:1; height:1px; background:var(--line); }
 #chatNew { position:absolute; bottom:78px; left:50%; translate:-50% 0; min-height:34px; font-size:13.5px; border-radius:17px; box-shadow:0 6px 18px #0005; animation:rise var(--calm) var(--out); }
@@ -223,6 +227,32 @@ dialog p { margin-top:8px; } form { display:flex; flex-direction:column; gap:14p
 @media (max-width:1080px) { [data-view=room] #chat { position:absolute; z-index:6; inset-block:0; inset-inline:322px 0; width:auto; border:0; border-start-start-radius:18px; } .noSide[data-view=room] #chat { inset-inline-start:0; border-radius:0; } }
 @media (max-width:860px) { [data-view=room] #chat { inset-inline-start:0; border-radius:0; } }
 @media (max-width:620px) { #updateButton { display:none; } #updateCard { display:flex; } .msg { padding-inline:12px; } #chatForm { padding:8px 10px 10px; } }
-@media (hover:none) { .msg .dots { display:none; } #chatText { font-size:16px; } }
+@media (hover:none) { .msg .dots { display:none; } .msg,.say { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; } #chatText { font-size:16px; } }
 body:not(.app) [data-tab=battery] { display:none; } #batterySteps { margin:-6px 0 0; padding-inline-start:22px; display:flex; flex-direction:column; gap:8px; font-size:14.5px; } #batterySteps li::marker { color:var(--muted); } #panes .bad { color:var(--danger2); } #panes .good { color:#2f9e5e; }
 @media (max-width:620px) { #panes .seg { max-width:100%; } #panes .seg button { flex:1 1 auto; min-width:0; padding:4px 10px; white-space:normal; line-height:1.3; } }
+
+/* Each side of a chat: which one is whose follows the settings */
+.msg { direction:ltr; } .msg .say { text-align:left; }
+#chatRows[data-mine=right] .msg.own,#chatRows[data-theirs=right] .msg:not(.own) { direction:rtl; & .say { text-align:right; } } .msg .av { cursor:pointer; } .by b { cursor:pointer; } .by b:hover { text-decoration:underline; } .msg > div { min-width:0; } .say { max-width:min(72ch,88%); }
+.sides { padding:0 !important; border:0 !important; } .sides .seg { flex:none !important; width:auto !important; } .sides b { flex:1; font-size:14.5px; } .sides .seg button { min-width:72px; }
+
+/* Somebody calls, or is being called */
+#ring { position:fixed; z-index:10; bottom:80px; inset-inline-start:12px; width:298px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px; background:var(--raise); border-radius:18px; box-shadow:0 0 0 1px var(--raise2),0 12px 32px #0007; animation:rise var(--calm) var(--out); --s:42px; } #ring .two b { font-size:15.5px; } #ring > button { width:42px; min-height:42px; padding:0; border-radius:50%; } #ring > p { flex:1 0 100%; font-size:12.5px; } #ring .av { animation:breathe 1s ease-in-out infinite alternate; }
+.yes:not(.bare) { background:#2f9e5e; color:#fff; } .yes:not(.bare):hover { background:#38b56d; } @media (max-width:620px) { #ring { inset-inline:12px; bottom:calc(14px + env(safe-area-inset-bottom)); width:auto; } }
+.calling :is(#roomCopy,#manageButton) { display:none !important; }
+
+/* Who somebody is, and who belongs to a server */
+#profileBox { width:min(400px,92vw); text-align:center; } #profileBox[open] { display:flex; flex-direction:column; align-items:center; gap:4px; } #profileBox p { margin:0; } dialog > .closeBox.bare { position:absolute; top:14px; inset-inline-end:14px; } #profileFace { position:relative; --s:168px; margin:14px 0; } #profileFace.on::after { content:""; position:absolute; bottom:10px; inset-inline-end:12px; width:26px; height:26px; border-radius:50%; background:#3ecf7a; box-shadow:0 0 0 6px var(--main); }
+#profileName { max-width:100%; overflow-wrap:anywhere; } #profileHandle { user-select:text; } #profileDo { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin:18px 0 0; } #profileDo button { min-height:44px; } #profileNote { margin-top:12px !important; font-size:13.5px; }
+#membersBox { width:min(460px,92vw); padding:22px 14px 14px; } #membersBox[open] { display:flex; flex-direction:column; height:min(620px,88vh); } #membersBox h2 { padding:0 10px 8px; } #membersBox h2 small { color:var(--muted); font-size:15px; font-weight:400; } #membersList { flex:1; min-height:0; overflow:auto; scrollbar-width:thin; display:flex; flex-direction:column; gap:2px; } #membersList .head { padding:12px 10px 2px; } #membersList .head:first-child { padding-top:0; } #membersList .mate { flex:none; cursor:pointer; } #membersList .mate:hover { background:var(--raise); } .mate.on .dotted::after { box-shadow:0 0 0 3px var(--ring,var(--base)); } #membersList { --ring:var(--main); }
+.mate[tabindex] { cursor:pointer; } .mate.chosen { background:var(--lift); } .mate.unread b { font-weight:700; } .mate.unread .two::after { content:none; } .mate.unread .dotted::before { content:""; position:absolute; z-index:1; top:-2px; inset-inline-start:-2px; width:12px; height:12px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px var(--base); } .callIt { color:#3ecf7a !important; }
+
+/* When the voice passes: yellow is held back, green is heard */
+#gateLine { width:100%; display:flex; align-items:center; gap:14px; } #gateNow { flex:none; min-width:70px; color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; text-align:end; } #gate { position:relative; flex:1; height:24px; display:flex; align-items:center; --at:50%; --now:0%; } #gate::before,#gate i { content:""; position:absolute; inset:7px 0; border-radius:5px; background:linear-gradient(90deg,var(--c1) var(--at),var(--c2) var(--at)); } #gate::before { --c1:color-mix(in srgb,#e0a52e 32%,var(--raise)); --c2:color-mix(in srgb,#2f9e5e 32%,var(--raise)); } #gate i { --c1:#f0b13a; --c2:#3ecf7a; clip-path:inset(0 calc(100% - var(--now)) 0 0); transition:clip-path .06s linear; }
+#gateAt { position:relative; appearance:none; width:calc(100% + 14px) !important; margin:0 -7px; height:24px !important; background:none; cursor:pointer; } #gateAt::-webkit-slider-thumb { appearance:none; width:14px; height:24px; border:0; border-radius:6px; background:var(--text); box-shadow:0 0 0 3px var(--main); } #gateAt::-moz-range-thumb { width:14px; height:24px; border:0; border-radius:6px; background:var(--text); }
+#lettersRow { width:100%; } #lettersRow p { margin-top:6px; } #panes .switch + p { margin-top:-8px; } #cleanNote,#gateText { max-width:60ch; }
+@media (hover:none) { .mate .callIt { opacity:1; } .bare.callIt { min-width:42px; min-height:42px; } }
+#membersList .callIt { opacity:1; } #membersList .callIt:hover { background:var(--raise2); }
+
+/* Something else is in front: see app.js */
+.resting *,.resting *::before,.resting *::after,.resting ::backdrop { animation:none !important; transition:none !important; }
