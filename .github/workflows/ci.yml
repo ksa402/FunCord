@@ -25,7 +25,7 @@ jobs:
       - name: Both descriptions of the backend
         run: node scripts/same.mjs
       - name: The site, in browsers without a window
-        run: node test/web-sign.cjs && NO_APP=1 LIMIT=180000 node test/web.cjs
+        run: node test/web-sign.cjs && NO_APP=1 LIMIT=180000 node test/web.cjs && NO_APP=1 LIMIT=180000 node test/devices.cjs
   android:
     if: github.repository == 'ksa402/FunCord'
     runs-on: ubuntu-latest
