@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.7.0
+
+- **Members.** Every server lists everybody who joined it: in a room, with the program open, or away. An admin can take somebody off the list.
+- **Profiles.** The right mouse button, or a held finger, on anybody's picture opens their profile: the picture, name and username, with calling, adding as a friend, and writing.
+- **Private calls** to one friend or member. It rings only where the program is open. Somebody already in a call stays in it and sees a small card, without a sound unless they turn that on. Calls can be turned off in the settings.
+- **Private messages between friends**, sealed and kept like the chats. They can be turned off, except for the people one has written to oneself.
+- **Chat:** hold a message on a phone to copy or delete it. Your messages and those of others stand on opposite sides, and the settings choose which.
+- **Input sensitivity.** The microphone opens when you speak and closes when you don't, by itself, or at a level you set on a live bar.
+- **Noise isolation and voice effects**, both off until you turn them on. They run on your own device, nothing to install.
+- **The room's buttons have a row of their own** below the people, so they never cover a shared screen. They leave as soon as the mouse does, and come in three sizes.
+- **Smooth beside a heavy game.** During a call or a shared screen Windows gives FunCord's short work its turn before other programs, and nothing in its window moves while something else is in front.
+- The microphone is on in every room you enter, unless you turn that off again in the settings.
+- Pressing beside a field, a list or a switch no longer opens or turns it.
+
+A backend of your own needs the new version for members, calls and private messages: deploy it again, see [Your own backend](docs/self-hosting.md).
+
 ## 3.6.0
 
 - **Chat.** Every server has chats of its own, for text alone, and every room has one too. Everyone in the server can write in all of them, inside a room or not. Admins add as many as they like. Messages stay for good on your backend, sealed with the server's code, and a dot shows what you have not read.

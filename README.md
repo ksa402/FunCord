@@ -27,8 +27,10 @@
 - **Several screens at once**, up to the screen's own resolution at 60 frames, or 120. Click one to enlarge it, twice for the whole screen.
 - **Servers with rooms.** Click a room or drag yourself into it; admins make the rooms and can carry people between them.
 - **Chat** in every room, and chats of their own beside them. Messages stay, sealed, on your backend.
+- **Private calls and messages** between friends, and a list of everybody in a server with a profile for each.
 - **Voice and camera**, with a volume for every person, for every shared screen, and for everything at once. Deafen with one press.
 - **The sound of the computer** without the voices of the room, and without Discord if you like.
+- **A clear microphone**: it opens when you speak, and noise isolation and voice effects are there if you want them.
 - **Less delay or higher quality**: every viewer chooses, for everybody or for one screen.
 - **Server admins** give the server its name and picture, put its rooms in order, and can mute for everyone, remove, ban and unban.
 - **Friends and usernames** when the backend has Google sign-in turned on. It is optional, and never asks for the e-mail address.

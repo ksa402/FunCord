@@ -2,8 +2,9 @@
 import { t as T, called } from "./i18n.js";
 import { icon } from "./icons.js";
 import { avatar } from "./faces.js";
-export function mates({ invoke, $, all, toast, sure, stored, settings, renderHome, enterHello, inRoom, menu, started, tabbed }) {
-  let now = { handle: "", list: [], connected: false }, google = null, tab = "rooms", trying = false, drawn = "";
+import { onHold } from "./touch.js";
+export function mates({ invoke, $, all, toast, sure, stored, settings, renderHome, enterHello, inRoom, menu, started, tabbed, deeds, call, letters, talk }) {
+  let now = { handle: "", list: [], connected: false, turn: 0 }, met = 0, google = null, tab = "rooms", trying = false, drawn = "";
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const send = async (what, value) => { try { return await invoke("people_ask", { what, value }); } catch { return { ok: false, why: "silent" }; } };
   const WHY = { nobody: "askNobody", self: "askSelf", already: "askAlready", many: "askMany", silent: "signSilent", bad: "handleBad", taken: "handleTaken" };
@@ -16,27 +17,32 @@ export function mates({ invoke, $, all, toast, sure, stored, settings, renderHom
     $("signedPane").hidden = !s.signed; $("unsignedPane").hidden = s.signed || google === false; $("keyPane").hidden = s.signed || google !== false;
     document.querySelector("[data-side=mates]").setAttribute("aria-pressed", String(tab === "mates")); document.body.dataset.list = tab;
     $("roomList").hidden = tab !== "rooms"; $("mates").hidden = tab !== "mates"; $("addMate").hidden = tab !== "mates" || !s.signed;
-    const list = s.signed ? [...now.list].sort((a, b) => SORT[a.state] - SORT[b.state] || b.online - a.online || a.name.localeCompare(b.name)) : [], asks = list.filter((p) => p.state === "asks").length;
+    const list = s.signed ? [...now.list].sort((a, b) => SORT[a.state] - SORT[b.state] || b.online - a.online || a.name.localeCompare(b.name)) : [], news = (p) => p.state === "friend" && letters().unread("@" + p.uid, "dm"), asks = list.filter((p) => p.state === "asks" || news(p)).length;
     $("asksCount").hidden = !asks; $("asksCount").textContent = asks;
     const note = !s.signed ? "matesOff" : !now.connected && !list.length ? "matesLost" : list.length ? "" : "noMates";
     $("matesNote").hidden = !note; $("matesNote").textContent = note ? T(note) : ""; $("matesSign").hidden = s.signed || google === false;
-    const key = JSON.stringify([list, document.documentElement.lang]); if (key === drawn) return; drawn = key;
+    const key = JSON.stringify([list.map((p) => [p, news(p), letters().is("@" + p.uid, "dm")]), document.documentElement.lang]); if (key === drawn) return; drawn = key;
     $("mateList").replaceChildren(...list.map((p) => {
-      const li = make("li", { className: `mate ${p.state === "friend" ? (p.online ? "on" : "away") : ""}`, title: p.state === "friend" ? T(p.online ? "isOnline" : "isOffline") : "" });
+      const li = make("li", { className: `mate ${p.state === "friend" ? (p.online ? "on" : "away") : ""}${news(p) ? " unread" : ""}${letters().is("@" + p.uid, "dm") ? " chosen" : ""}`, title: p.state === "friend" ? T(p.online ? "isOnline" : "isOffline") : "" });
       const under = p.state === "asks" ? T("asks") : p.state === "asked" ? T("asked") : "@" + p.handle, small = make("small", { textContent: under }); if (under[0] === "@") small.dir = "ltr";
       li.dataset.handle = p.handle; li.append(make("span", { className: "dotted" }, avatar(p.name, p.face, null)), make("span", { className: "two" }, make("b", { textContent: called(p.name) }), small));
       const small2 = (pic, text, fn, cls = "") => { const b = make("button", { className: "bare " + cls, title: T(text), onclick: fn }, icon(pic)); b.setAttribute("aria-label", T(text)); return b; };
       if (p.state === "asks") { li.title = "@" + p.handle; li.append(small2("check", "accept", () => send("accept", p.uid), "yes"), small2("close", "refuse", () => send("drop", p.uid))); }
       else {
-        const open = (x, y) => menu(called(p.name), [["copy", T("copyHandle"), async () => { await invoke("clipboard", { text: p.handle }); toast(T("handleCopied", p.handle)); }],
+        if (p.state === "friend") { li.tabIndex = 0; li.onclick = (e) => { if (!e.target.closest("button")) talk(p.uid); }; li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) talk(p.uid); }; if (p.online) li.append(small2("call", "callHim", () => call({ name: p.name, face: p.face, uid: p.uid }), "callIt")); }
+        const open = (x, y) => menu(called(p.name), [...deeds({ uid: p.uid, name: p.name, face: p.face, handle: p.handle }), ["copy", T("copyHandle"), async () => { await invoke("clipboard", { text: p.handle }); toast(T("handleCopied", p.handle)); }],
           p.state === "asked" ? ["close", T("unask"), () => send("drop", p.uid)] : ["bin", T("dropMate"), () => sure(T("dropTitle", called(p.name)), T("dropText"), T("remove"), () => send("drop", p.uid), true), true]], x, y);
-        li.oncontextmenu = (e) => { e.preventDefault(); open(e.clientX, e.clientY); };
+        onHold(li, open);
         const d = make("button", { className: "dots", title: T("options"), onclick: () => { const r = d.getBoundingClientRect(); open(r.left, r.bottom + 4); } }, icon("dots")); d.setAttribute("aria-label", T("options")); li.append(d);
       }
       return li;
     }));
   }
-  function hear(v) { now = v; paint(); }
+  function hear(v) {
+    now = v; const again = v.turn !== met && v.connected; if (again) met = v.turn; const at = letters().at(); if (!v.connected && !v.list.length) return paint();
+    for (const p of v.list) if (p.state === "friend") letters().presence({ code: "@" + p.uid, last: { dm: p.last || 0 }, you: v.uid, ...(again ? { role: "" } : {}) });
+    if (at?.code[0] === "@" && v.connected && !v.list.some((p) => "@" + p.uid === at.code && p.state === "friend")) letters().hide(); paint(); // no longer friends
+  }
   function turn(to) { if (tab !== to) { tab = to; paint(); } tabbed(); }
   document.querySelector("[data-side=mates]").onclick = () => turn("mates");
 
@@ -84,7 +90,7 @@ export function mates({ invoke, $, all, toast, sure, stored, settings, renderHom
   for (const b of all(".signStop")) b.onclick = () => invoke("google_stop");
   $("signOut").onclick = () => { if (inRoom()) return toast(T("keyLeave")); sure(T("signOutTitle"), T("signOutText"), T("signOut"), async () => {
     try { await invoke("google_out"); } catch { return toast(T("signOutSilent")); }
-    now = { handle: "", list: [], connected: false }; $("settings").close(); $("helloName").value = $("helloHandle").value = ""; tab = "rooms"; await renderHome(); started(); enterHello();
+    now = { handle: "", list: [], connected: false, turn: 0 }; if (letters().at()?.code[0] === "@") letters().hide(); $("settings").close(); $("helloName").value = $("helloHandle").value = ""; tab = "rooms"; await renderHome(); started(); enterHello();
   }); };
-  return { turn,  hear, paint, ask, setHandle, look, google: () => google };
+  return { find: (uid, handle) => now.list.find((p) => (uid && p.uid === uid) || (handle && p.handle === handle)), uid: () => now.uid || "", quiet: () => !!now.quiet, accept: (uid) => send("accept", uid), write: (uid) => { turn("mates"); talk(uid); }, turn, hear, paint, ask, setHandle, look, google: () => google };
 }

@@ -7,6 +7,7 @@ use funcord_core::{Ui, host, log, net, party, people, relay, secure, signal, sou
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -85,7 +86,7 @@ impl App {
 
 /// What this person shows in one room: the name, and the secret that opens the picture unless it is hidden there.
 fn card(s: &Settings, code: &str) -> Value {
-    json!({ "name": s.name, "face": if s.hidden.iter().any(|h| h == code) { "" } else { &s.face_key } })
+    json!({ "name": s.name, "handle": if s.session.is_empty() { "" } else { &s.handle }, "face": if s.hidden.iter().any(|h| h == code) { "" } else { &s.face_key } })
 }
 
 impl App {
@@ -267,6 +268,10 @@ impl App {
             tauri::async_runtime::spawn(async move { a.ask(m).await });
         }
     }
+    /// Sealed for a friend; None when that cannot be.
+    fn for_mate(&self, kind: &str, uid: &str, v: &Value) -> Option<String> {
+        self.people.lock().unwrap().as_ref()?.known.lock().unwrap().seal(kind, uid, v)
+    }
     /// The name and picture friends see.
     fn tell_me(&self) {
         let s = self.settings.lock().unwrap();
@@ -281,7 +286,7 @@ impl App {
         let _runtime = tauri::async_runtime::handle().inner().enter();
         let s = self.settings.lock().unwrap().clone();
         let handle = app.clone();
-        let now = (!s.session.is_empty()).then(|| people::People::start(&home(&s), &s.session, self.ui.clone(), move |m| people_said(&handle, m)));
+        let now = (!s.session.is_empty()).then(|| people::People::start(&home(&s), &s.session, &s.account, self.ui.clone(), move |m| people_said(&handle, m)));
         let old = std::mem::replace(&mut *self.people.lock().unwrap(), now);
         drop(old);
     }
@@ -301,11 +306,15 @@ fn people_said(app: &AppHandle, m: &Value) {
             s.handle = you["handle"].as_str().unwrap_or("").into();
             let same = you["name"] == s.name.as_str() && you["face"] == s.face_key.as_str();
             let mine = !s.name.is_empty() && s.untold;
+            let public = secure::pair_public(&s.account);
             if same {
                 s.untold = false;
             }
             settings::save(&s);
             drop(s);
+            if m["t"] == "hello" && you["pub"] != public.as_str() {
+                state.tell(json!({ "t": "me", "pub": public }));
+            }
             if m["t"] == "hello" && !same && mine {
                 state.tell_me();
             }
@@ -371,7 +380,7 @@ async fn become_person(app: &App, new: &Value) -> Reply<()> {
     let mut s = app.settings.lock().unwrap().clone();
     let server = home(&s);
     // One question over a connection of its own: the standing one starts once everything is in place.
-    let said = people::People::start(&server, &session, Arc::new(|_, _| {}), |_| {});
+    let said = people::People::start(&server, &session, "", Arc::new(|_, _| {}), |_| {});
     let key = text(&said.asker().ask(json!({ "t": "vault", "key": secure::clean_key(&s.account) })).await.ok_or("silent")?["key"]);
     if !secure::is_key(&key) {
         return Err("no".into());
@@ -457,9 +466,58 @@ async fn people_ask(app: State<'_, App>, what: String, value: String) -> Reply<V
     }
     Ok(answer)
 }
+/// A letter to a friend. The answer says why not: friend, old (their program), quiet (they want none), fast, day.
+#[tauri::command]
+async fn mate_write(app: State<'_, App>, uid: String, key: String, text: String) -> Reply<Value> {
+    let (name, face) = { let s = app.settings.lock().unwrap(); (s.name.clone(), s.face_key.clone()) };
+    let v = json!({ "name": name, "face": face, "text": text.chars().take(2000).collect::<String>() });
+    match app.for_mate("letter", &uid, &v) {
+        Some(d) => app.ask(json!({ "t": "letter", "uid": uid, "k": key, "d": d })).await,
+        None => Ok(json!({ "ok": false, "why": "old" })),
+    }
+}
+/// A page of what was written with a friend; it comes as news of a chat.
+#[tauri::command]
+async fn mate_letters(app: State<'_, App>, uid: String, before: Option<i64>) -> Reply<()> {
+    let page = app.ask(json!({ "t": "letter-get", "uid": uid, "before": before })).await?;
+    let log = app.people.lock().unwrap().as_ref().filter(|_| page["ok"] == true).map(|p| p.known.lock().unwrap().letters(&uid, before, &page));
+    if let Some(log) = log {
+        (app.ui)("chat", log);
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn mate_drop(app: State<'_, App>, uid: String, n: i64) -> Reply<Value> {
+    app.ask(json!({ "t": "letter-drop", "uid": uid, "at": n })).await
+}
+/// Tells a friend that somebody calls, or the answer to it.
+#[tauri::command]
+async fn mate_ring(app: State<'_, App>, uid: String, v: Value) -> Reply<Value> {
+    match app.for_mate("ring", &uid, &v) {
+        Some(d) => app.ask(json!({ "t": "ring", "uid": uid, "d": d })).await,
+        None => Ok(json!({ "ok": false, "why": "old" })),
+    }
+}
+/// Letters only from those one wrote to.
+#[tauri::command]
+async fn mate_quiet(app: State<'_, App>, on: bool) -> Reply<Value> {
+    app.ask(json!({ "t": "me", "quiet": on })).await
+}
+/// The same as `mate_ring`, to a member of a server.
+#[tauri::command]
+fn member_ring(app: State<App>, code: String, pid: String, v: Value) {
+    if let Some(w) = app.watches.lock().unwrap().get(&code) {
+        w.ring(pid, v);
+    }
+}
+/// Somebody calls while the window may lie behind others: its button in the taskbar shows it.
+#[tauri::command]
+fn call_light(window: tauri::WebviewWindow, on: bool) {
+    let _ = window.request_user_attention(on.then_some(tauri::UserAttentionType::Critical));
+}
 #[tauri::command]
 fn people_now(app: State<App>) -> Value {
-    app.people.lock().unwrap().as_ref().map(|p| p.known.lock().unwrap().show()).unwrap_or(json!({ "handle": "", "list": [], "connected": false }))
+    app.people.lock().unwrap().as_ref().map(|p| p.known.lock().unwrap().show()).unwrap_or(json!({ "handle": "", "uid": null, "quiet": false, "turn": 0, "list": [], "connected": false }))
 }
 
 /// Asked for by the user only, to open the account elsewhere.
@@ -943,6 +1001,14 @@ fn room_save(handle: AppHandle, app: State<App>, code: String, name: String) {
 #[tauri::command]
 fn room_forget(app: State<App>, code: String) {
     app.edit(|s| s.rooms.retain(|r| !secure::same_code(&r.code, &code)));
+    // Off the list of its members too. The connection stays a moment, until that was said.
+    if let Some(w) = app.watches.lock().unwrap().remove(&code) {
+        w.arrange(json!({ "t": "member-drop" }));
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            drop(w);
+        });
+    }
     app.watch_rooms();
 }
 
@@ -1247,6 +1313,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let surface = Surface::create(window.hwnd()?.0 as isize, 0, ui)?;
     let _ = app.state::<App>().surface.set(surface);
+    let busy = app.clone();
+    funcord_core::pace::keep(move || {
+        let a = busy.state::<App>();
+        a.room.lock().unwrap().is_some() || a.host.lock().unwrap().is_some() || a.viewer.lock().unwrap().is_some()
+    });
     if updating() {
         tauri::async_runtime::spawn(update::keep(app.clone()));
     }
@@ -1306,7 +1377,8 @@ fn main() {
             state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, source_picture, host_start, host_stop, host_status, host_kick, view_start,
             view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, chat_send, open_link, server_face, set_speaker, room_rename, watch_rooms,
             room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_zoom, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
-            invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now
+            invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now,
+            mate_write, mate_letters, mate_drop, mate_ring, mate_quiet, member_ring, call_light
         ])
         .run(tauri::generate_context!())
         .expect("could not start");

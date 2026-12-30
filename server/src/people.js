@@ -3,10 +3,14 @@
 // Google is asked for nothing but a name and a picture, so no e-mail address ever reaches this server. Its own number
 // for the person is kept only as a hash. Everything else a person has (rooms, settings) stays sealed in their Vault;
 // kept here is the key to it, so that signing in with Google is enough on a new computer.
+//
+// Letters between two friends are sealed for the two of them before they come here, with keys that follow from the same
+// account key. This server never opens them; whoever runs it and set out to could, since it keeps that key.
 import { DurableObject } from "cloudflare:workers";
 
 const PROTOCOL = "shoof1", HEX32 = /^[0-9a-f]{32}$/, HEX64 = /^[0-9a-f]{64}$/;
 const FLOW = 10 * 60_000, SESSION = 400 * 24 * 3600_000, MAX_FRIENDS = 200, MAX_ASKED = 50, MAX_SOCKETS = 10;
+const LETTER_PAGE = 50, MAX_LETTER = 9_000, LETTERS_PER_DAY = 50_000, LETTER_SHARE = 5, RINGS_PER_MINUTE = 30;
 const FRIEND = 1, ASKED = 0, REFUSED = 2;
 export const isHandle = (h) => typeof h === "string" && /^[a-z0-9](?:[a-z0-9]|[._](?![._])){1,18}[a-z0-9]$/.test(h);
 const random = (n = 32) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -100,7 +104,39 @@ export class People extends DurableObject {
     this.sql(`CREATE INDEX IF NOT EXISTS links_b ON links (b)`);
     this.sql(`CREATE TABLE IF NOT EXISTS flows (id TEXT PRIMARY KEY, port INTEGER, challenge TEXT, state TEXT, lang TEXT, nonce TEXT, uid TEXT, face TEXT, until INTEGER NOT NULL, web TEXT NOT NULL DEFAULT '')`);
     if (!this.sql("PRAGMA table_info(flows)").some((c) => c.name === "web")) this.sql("ALTER TABLE flows ADD COLUMN web TEXT NOT NULL DEFAULT ''");
+    const has = this.sql("PRAGMA table_info(people)").map((c) => c.name);
+    if (!has.includes("pub")) this.sql("ALTER TABLE people ADD COLUMN pub TEXT NOT NULL DEFAULT ''"); // what others need to seal something for this person
+    if (!has.includes("quiet")) this.sql("ALTER TABLE people ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0"); // letters only from those one wrote to
+    // Letters lie under the pair, the smaller uid first. `wrote`: whom somebody has ever written to; that door stays open.
+    this.sql(`CREATE TABLE IF NOT EXISTS letters (a TEXT NOT NULL, b TEXT NOT NULL, n INTEGER NOT NULL, uid TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (a, b, n)) WITHOUT ROWID`);
+    this.sql(`CREATE TABLE IF NOT EXISTS wrote (uid TEXT NOT NULL, other TEXT NOT NULL, PRIMARY KEY (uid, other)) WITHOUT ROWID`);
+    this.paid = 0; this.heard = [];
   }
+  // -- letters and ringing, between friends only --
+  async letters(ws, from, m) {
+    const { uid } = from, other = String(m.uid), l = HEX32.test(other) && this.link(uid, other), [a, b] = uid < other ? [uid, other] : [other, uid]; if (l?.state !== FRIEND) return { ok: false, why: "friend" };
+    if (m.t === "letter-get") {
+      const before = Number.isSafeInteger(m.before) ? m.before : Number.MAX_SAFE_INTEGER, list = this.sql("SELECT n, uid, d FROM letters WHERE a = ? AND b = ? AND n < ? ORDER BY n DESC LIMIT ?", a, b, before, LETTER_PAGE + 1);
+      return { ok: true, more: list.length > LETTER_PAGE, list: list.slice(0, LETTER_PAGE).reverse() };
+    }
+    if (m.t === "letter-drop") {
+      if (!Number.isSafeInteger(m.at) || !this.sql("DELETE FROM letters WHERE a = ? AND b = ? AND n = ? AND uid = ? RETURNING n", a, b, m.at, uid).length) return { ok: false };
+      this.heard = this.heard.filter((h) => h.n !== m.at); this.send(uid, { t: "letter-gone", with: other, at: m.at }); this.send(other, { t: "letter-gone", with: uid, at: m.at }); return { ok: true };
+    }
+    if (typeof m.d !== "string" || !m.d || m.d.length > (m.t === "ring" ? 2000 : MAX_LETTER)) return { ok: false };
+    const now = Date.now(), key = m.t === "ring" ? "rings" : "wrote", span = m.t === "ring" ? 60_000 : 10_000; from[key] = (from[key] || []).filter((t) => t > now - span);
+    if (from[key].length >= (m.t === "ring" ? RINGS_PER_MINUTE : 12)) return { ok: false, why: "fast" };
+    from[key].push(now); ws.serializeAttachment(from);
+    if (m.t === "ring") { if (!this.open(other).length) return { ok: false, why: "away" }; this.send(other, { t: "ring", from: uid, d: m.d }); return { ok: true }; }
+    const k = typeof m.k === "string" ? m.k.slice(0, 40) : "", again = k && this.heard.find((h) => h.key === uid + k); if (again) return { ok: true, at: again.n }; // sent twice, because the answer to the first was lost
+    if (this.sql("SELECT quiet FROM people WHERE uid = ?", other)[0]?.quiet && !this.sql("SELECT uid FROM wrote WHERE uid = ? AND other = ?", other, uid)[0]) return { ok: false, why: "quiet" };
+    if (!this.paid) { if (!(await this.env.BUDGET.get(this.env.BUDGET.idFromName("chat")).spend(LETTER_SHARE, LETTERS_PER_DAY))) return { ok: false, why: "day" }; this.paid += LETTER_SHARE; }
+    this.paid--; if (this.link(uid, other)?.state !== FRIEND) return { ok: false, why: "friend" };
+    const n = Math.max(now, (this.newest(uid, other) || 0) + 1); this.sql("INSERT INTO letters (a, b, n, uid, d) VALUES (?, ?, ?, ?, ?)", a, b, n, uid, m.d); this.sql("INSERT OR IGNORE INTO wrote (uid, other) VALUES (?, ?)", uid, other);
+    if (k) this.heard = [...this.heard.slice(-200), { key: uid + k, n }];
+    this.send(uid, { t: "letter", with: other, from: uid, k, at: n, d: m.d }); this.send(other, { t: "letter", with: uid, from: uid, at: n, d: m.d }); return { ok: true, at: n };
+  }
+  newest(x, y) { const [a, b] = x < y ? [x, y] : [y, x]; return this.sql("SELECT n FROM letters WHERE a = ? AND b = ? ORDER BY n DESC LIMIT 1", a, b)[0]?.n || 0; }
   // -- signing in --
   begin({ port, web, challenge, state, lang }) {
     const id = random(), nonce = random(16), now = Date.now();
@@ -128,20 +164,20 @@ export class People extends DurableObject {
     this.sql("UPDATE sessions SET seen = ? WHERE hash = ? AND seen < ?", Date.now(), hash, Date.now() - 24 * 3600_000);
     const old = this.open(uid); if (old.length >= MAX_SOCKETS) old[0].close(1000, "too many");
     this.ctx.acceptWebSocket(server, [uid]); server.serializeAttachment({ uid, hash, start: Date.now(), count: 0 });
-    server.send(JSON.stringify({ t: "hello", you: this.me(uid), friends: this.links(uid).map((l) => this.seen(uid, l.other, l)) }));
+    server.send(JSON.stringify({ t: "hello", you: this.me(uid), friends: this.links(uid).map((l) => ({ ...this.seen(uid, l.other, l), last: l.state === FRIEND ? this.newest(uid, l.other) : 0 })) }));
     if (!old.length) this.tell(uid);
     return answer;
   }
   open(uid, except) { return this.ctx.getWebSockets(uid).filter((ws) => ws.readyState === WebSocket.OPEN && ws !== except); }
   send(uid, m, except) { const text = JSON.stringify(m); for (const ws of this.open(uid, except)) ws.send(text); }
   // -- people as others see them --
-  person(uid) { return this.sql("SELECT uid, handle, name, face, vault FROM people WHERE uid = ?", uid)[0]; }
-  me(uid) { const { vault, ...p } = this.person(uid); return { ...p, vault: vault || "" }; }
+  person(uid) { return this.sql("SELECT uid, handle, name, face, vault, pub, quiet FROM people WHERE uid = ?", uid)[0]; }
+  me(uid) { const { vault, ...p } = this.person(uid); return { ...p, quiet: !!p.quiet, vault: vault || "" }; }
   links(uid) { return this.sql("SELECT a, b, state FROM links WHERE (a = ?1 AND state != 2) OR (b = ?1 AND state != 2) OR (a = ?1 AND state = 2)", uid).map((l) => ({ ...l, other: l.a === uid ? l.b : l.a })); }
   link(x, y) { return this.sql("SELECT a, b, state FROM links WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)", x, y)[0]; }
   // A refused request looks to its sender as if still unanswered. Only friends see who is online.
   seen(viewer, uid, l, except) {
-    const { vault, ...p } = this.person(uid), state = l.state === FRIEND ? "friend" : l.a === viewer ? "asked" : "asks";
+    const { vault, quiet, ...p } = this.person(uid), state = l.state === FRIEND ? "friend" : l.a === viewer ? "asked" : "asks";
     return { ...p, state, online: state === "friend" && this.open(uid, except).length > 0 };
   }
   tell(uid, except) { for (const l of this.links(uid)) if (l.state === FRIEND || l.a === uid) { if (l.state !== REFUSED) this.send(l.other, { t: "person", person: this.seen(l.other, uid, l, except) }); } }
@@ -153,10 +189,10 @@ export class People extends DurableObject {
   async webSocketMessage(ws, raw) {
     const from = ws.deserializeAttachment(), now = Date.now(); if (now - from.start > 60_000) { from.start = now; from.count = 0; }
     from.count++; ws.serializeAttachment(from);
-    if (typeof raw !== "string" || raw.length > 2000 || from.count > (from.uid ? 240 : 10)) return ws.close(4009, "limit");
+    if (typeof raw !== "string" || raw.length > (from.uid ? 10_000 : 2000) || from.count > (from.uid ? 240 : 10)) return ws.close(4009, "limit");
     let m; try { m = JSON.parse(raw); } catch { return ws.close(4000, "bad message"); }
     if (!from.uid) return m?.t === "ticket" ? this.exchange(ws, m) : ws.close(4000, "bad message");
-    const reply = this.act(from, ws, m || {});
+    const reply = ["letter", "letter-get", "letter-drop", "ring"].includes(m?.t) ? await this.letters(ws, from, m) : this.act(from, ws, m || {});
     if (Number.isInteger(m?.n)) try { ws.send(JSON.stringify({ t: "re", n: m.n, ...reply })); } catch {}
   }
   async exchange(ws, { ticket, verifier }) {
@@ -169,11 +205,11 @@ export class People extends DurableObject {
   act({ uid, hash }, ws, m) {
     const byHandle = (h) => (isHandle(h) ? this.sql("SELECT uid FROM people WHERE handle = ?", h)[0]?.uid : null);
     if (m.t === "me") {
-      const p = this.person(uid), name = m.name === undefined ? p.name : nameOf(m.name), face = m.face === undefined ? p.face : m.face, handle = m.handle === undefined ? p.handle : m.handle;
-      if (!name || (face !== "" && !HEX32.test(face)) || (m.handle !== undefined && !isHandle(m.handle))) return { ok: false, why: "bad" };
+      const p = this.person(uid), name = m.name === undefined ? p.name : nameOf(m.name), face = m.face === undefined ? p.face : m.face, handle = m.handle === undefined ? p.handle : m.handle, pub = m.pub === undefined ? p.pub : m.pub, quiet = m.quiet === undefined ? p.quiet : +!!m.quiet;
+      if (!name || (face !== "" && !HEX32.test(face)) || (pub !== "" && !HEX64.test(pub)) || (m.handle !== undefined && !isHandle(m.handle))) return { ok: false, why: "bad" };
       if (handle !== p.handle && byHandle(handle)) return { ok: false, why: "taken" };
-      if (name === p.name && face === p.face && handle === p.handle) return { ok: true };
-      this.sql("UPDATE people SET name = ?, face = ?, handle = ? WHERE uid = ?", name, face, handle, uid);
+      if (name === p.name && face === p.face && handle === p.handle && pub === p.pub && quiet === p.quiet) return { ok: true };
+      this.sql("UPDATE people SET name = ?, face = ?, handle = ?, pub = ?, quiet = ? WHERE uid = ?", name, face, handle, pub, quiet, uid);
       this.send(uid, { t: "me", you: this.me(uid) }); this.tell(uid); return { ok: true };
     }
     // The key to the sealed account is set once; every computer after the first receives it.

@@ -105,6 +105,17 @@ pub fn is_code(text: &str) -> bool {
     text.split_once('@').is_none_or(|(_, h)| host_of(h).is_some()) && c.len() == 16 && c.bytes().all(|b| ALPHABET.contains(&b))
 }
 
+/// Every device of one account has the same one, so letters open on all of them.
+fn pair_secret(account: &str) -> [u8; 32] {
+    let mut key = [0u8; 32];
+    Hkdf::<Sha256>::new(Some(b"shoof-pair-v1"), clean_code(account).as_bytes()).expand(b"secret", &mut key).unwrap();
+    key
+}
+/// What friends need to seal something for this account.
+pub fn pair_public(account: &str) -> String {
+    hex(&x25519_dalek::x25519(pair_secret(account), x25519_dalek::X25519_BASEPOINT_BYTES))
+}
+
 #[derive(Clone)]
 pub struct Room {
     pub id: String,
@@ -129,6 +140,15 @@ impl Room {
         hk.expand(b"room", &mut id).unwrap();
         hk.expand(b"signal", &mut key).unwrap();
         Room { id: hex(&id), cipher: Aes256Gcm::new(&key.into()) }
+    }
+    /// What only two friends share. `account` is one's own key, `theirs` what the server tells about the friend.
+    pub fn pair(account: &str, theirs: &str) -> Option<Room> {
+        let mut u = [0u8; 32];
+        for (i, b) in u.iter_mut().enumerate() {
+            *b = u8::from_str_radix(theirs.get(i * 2..i * 2 + 2)?, 16).ok()?;
+        }
+        let shared = x25519_dalek::x25519(pair_secret(account), u);
+        (theirs.len() == 64 && shared != [0; 32]).then(|| Self::vault(&hex(&shared), "pair"))
     }
     /// The direction and viewer id are authenticated, so the server cannot reflect or re-route messages.
     pub fn seal(&self, context: &str, value: &serde_json::Value) -> String {
@@ -204,6 +224,16 @@ mod test {
         assert_eq!(room.device_proof("abc"), v["proof"]);
         assert_eq!(room.unseal("host>x", v["sealed"].as_str().unwrap()).unwrap(), serde_json::json!({"type":"asking","name":"خالد"}));
         assert!(room.unseal("viewer>x", v["sealed"].as_str().unwrap()).is_err());
+    }
+    // Produced by web/talk.js: a friend in the browser and one in the program read each other's letters.
+    #[test]
+    fn pairs_match_the_browser() {
+        let v: serde_json::Value = serde_json::from_str(include_str!("../../test/vectors.json")).unwrap();
+        let t = |k: &str| v["pair"][k].as_str().unwrap();
+        assert!(pair_public(t("a")) == t("publicA") && pair_public(t("b")) == t("publicB"));
+        let (a, b) = (Room::pair(t("a"), t("publicB")).unwrap(), Room::pair(t("b"), t("publicA")).unwrap());
+        assert!(a.id == t("room") && b.id == t("room"));
+        assert_eq!(b.unseal("letter>a>b", t("sealed")).unwrap()["text"], "سلام");
     }
     #[test]
     fn passports() {

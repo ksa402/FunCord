@@ -7,6 +7,7 @@ pub mod gpu;
 pub mod host;
 pub mod log;
 pub mod net;
+pub mod pace;
 pub mod party;
 pub mod people;
 pub mod present;
