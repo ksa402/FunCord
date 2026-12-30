@@ -147,6 +147,7 @@ $("settings").addEventListener("close", () => voiceOpen(false));
 // ---- Private calls and messages ----
 function privatePane() { $("callsOn").checked = !stored("noCalls"); $("ringBusy").checked = stored("ringBusy") === "on"; $("lettersOn").checked = !friends.quiet(); $("lettersRow").hidden = !settings.signed; }
 $("callsOn").onchange = () => stored("noCalls", $("callsOn").checked ? "" : "1"); $("ringBusy").onchange = () => stored("ringBusy", $("ringBusy").checked ? "on" : "");
+for (const [id, key] of [["autoSide", "auto-side"], ["autoPeople", "auto-people"]]) { $(id).checked = stored(key) === "on"; $(id).onchange = () => { stored(key, $(id).checked ? "on" : ""); room.autoChanged(); }; }
 $("lettersOn").onchange = async () => { const on = $("lettersOn").checked, r = await invoke("mate_quiet", { on: !on }).catch(() => null); if (!r?.ok) { $("lettersOn").checked = !on; toast(T("signSilent")); } };
 function openSettings(tab) {
   for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab; if (tab === "battery") battery();
