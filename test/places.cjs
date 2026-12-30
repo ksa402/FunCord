@@ -1,12 +1,13 @@
 // Rooms inside one server, with real copies of the program: going, dragging, being carried, sharing, hearing nobody. (testing build)
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const joinBy = require("./join.cjs");
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs");
 const all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`;
 (async () => {
   const names = ["سعد", "خالد", "فهد"], [a, b, c] = await Promise.all(names.map((n, i) => launch("s" + i, i, { FUNCORD_SOURCE: "test:1280x720" })));
   for (const [i, x] of [a, b, c].entries()) await x.hello(names[i]);
   await a.js("document.getElementById('newRoomName').value='الأصحاب';document.getElementById('newRoom').requestSubmit()"); await a.until("document.body.dataset.view==='room'"); const code = await a.js("document.body.dataset.code");
-  for (const x of [b, c]) await x.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`);
+  for (const x of [b, c]) await x.js(joinBy(code));
   const together = (n) => `${all(".person")}.length===${n} && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`; for (const x of [a, b, c]) await x.until(together(3), 40000);
   const inRoom = (name) => `(${all("#roomList li[data-at]")}.find(l=>l.querySelector('b').textContent==='${name}'))`, who = (name) => `[...(${inRoom(name)}?.querySelectorAll('.inside > span:nth-child(2)')||[])].map(e=>e.textContent).sort().join()`;
   assert.ok(await b.js("document.getElementById('addPlace').hidden")); await a.until("!document.getElementById('addPlace').hidden");

@@ -15,7 +15,7 @@ say();
 
 let invited = window.FUNCORD_INVITED || ""; // the room of the invitation that brought this person here
 function show(id) {
-  if (id === "home" && invited) { const code = invited; invited = ""; setTimeout(() => room.go(code)); }
+  if (id === "home" && invited) { const code = invited; invited = ""; setTimeout(() => room.visit(code)); }
   for (const v of ["hello", "home", "room", "direct", "host", "watch"]) $(v).hidden = v !== id;
   document.body.dataset.view = id;
 }
@@ -141,22 +141,33 @@ $("startShare").onclick = () => pick(false);
 async function pick(forRoom, done) {
   inRoom = forRoom; started = done; picked = null; $("goShare").disabled = true; $("goShare").textContent = T("pickFirst");
   $("quality").value = settings.quality; $("withAudio").checked = settings.audio; $("noVoice").checked = settings.noVoice; $("noVoice").disabled = !settings.audio;
-  $("sources").textContent = T("checking"); $("picker").showModal();
-  const sources = await invoke("list_sources");
-  let screens = 0;
-  $("sources").replaceChildren(...sources.map((s) => {
+  $("picker").showModal(); await list(true);
+}
+// The window opens at once and at its full size. The names are there immediately, and each small picture comes when it is ready.
+const pictures = new Map(); let turn = 0;
+async function list(screen) {
+  const mine = ++turn, found = await invoke("list_sources"); if (mine !== turn) return; const one = found[0]?.id === "ask"; let n = 0;
+  picked = null; $("goShare").disabled = true; $("goShare").textContent = T("pickFirst"); $("picker").classList.toggle("one", one); $("kinds").hidden = one;
+  $("kindScreen").setAttribute("aria-pressed", String(screen)); $("kindApp").setAttribute("aria-pressed", String(!screen));
+  for (const id of pictures.keys()) if (!found.some((s) => s.id === id)) pictures.delete(id);
+  const wanted = [], cards = found.map((s) => {
     const b = document.createElement("button"), img = document.createElement("img"), name = document.createElement("span"), detail = document.createElement("small"), check = document.createElement("span");
     b.className = "source"; b.type = "button"; b.setAttribute("aria-pressed", "false"); check.className = "check"; check.append(icon("check"), T("picked"));
-    img.alt = ""; if (s.image) img.src = s.image;
-    if (s.screen) screens++;
-    name.textContent = s.screen ? (s.primary ? T("mainScreen") : T("screenN", screens)) : s.name;
+    if (s.screen) n++; s.label = name.textContent = s.screen ? (s.primary ? T("mainScreen") : T("screenN", n)) : s.name; name.title = s.label;
+    const draw = (src) => { if (src) { s.image = img.src = src; b.classList.add("seen"); } }; img.alt = ""; draw(s.image || pictures.get(s.id)); if (!one && !s.image) wanted.push([s, draw]);
     detail.textContent = s.detail; detail.dir = "ltr"; b.append(img, name, detail, check);
-    s.label = name.textContent; b.ondblclick = () => { if (!$("goShare").disabled) $("goShare").click(); };
+    b.ondblclick = () => { if (!$("goShare").disabled) $("goShare").click(); };
     b.onclick = () => { picked = s; $("goShare").disabled = false; $("goShare").textContent = T("shareIt", s.label); for (const x of $("sources").children) x.setAttribute("aria-pressed", String(x === b)); };
     return b;
-  }));
-  if (sources[0]?.primary) $("sources").children[0].click();
+  }).filter((_, i) => one || found[i].screen === screen);
+  if (!cards.length) { const p = document.createElement("p"); p.className = "none"; p.textContent = T("noApps"); cards.push(p); }
+  $("sources").replaceChildren(...cards); $("sources").scrollTop = 0; if (screen || one) cards[0].click?.();
+  // What is looked at first, and then the other kind, so that it is ready when pressed.
+  wanted.sort(([a], [b]) => (b.screen === screen) - (a.screen === screen));
+  const work = async () => { for (let w; mine === turn && $("picker").open && (w = wanted.shift()); ) { const src = await invoke("source_picture", { id: w[0].id }).catch(() => ""); if (src) { pictures.set(w[0].id, src); w[1](src); } } };
+  for (let i = 0; i < 4; i++) work();
 }
+$("kindScreen").onclick = () => list(true); $("kindApp").onclick = () => list(false); $("picker").onclose = () => { turn++; };
 $("withAudio").onchange = () => { $("noVoice").disabled = !$("withAudio").checked; };
 $("cancelPick").onclick = () => $("picker").close();
 $("goShare").onclick = async () => {
@@ -272,7 +283,7 @@ addEventListener("keydown", (e) => {
 const room = rooms({ invoke, engine, $, toast, show, format, home: renderHome, settings: () => settings, pick, fullscreen, isFull: () => full, sure });
 room.onVoice(() => openSettings("voice")); showMode();
 $("newRoom").onsubmit = async (e) => { e.preventDefault(); const name = $("newRoomName").value.trim() || T("roomNamePh"); $("newRoomName").value = ""; $("makeBox").close(); room.go(await invoke("new_room_code"), name); };
-$("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode").value; $("joinCode").value = ""; $("codeBox").close(); room.go(code); };
+$("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode").value; $("joinCode").value = ""; $("codeBox").close(); room.visit(code); };
 $("joinPaste").onclick = async () => { $("joinCode").value = format(await invoke("clipboard", { text: null })); };
 
 // ---- Google, the username and friends ----

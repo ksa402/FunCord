@@ -52,7 +52,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // The page and the engine each play a part of the sound, so both are told which speaker.
   async function speaker() {
     const id = stored("speaker"), found = id && (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.deviceId === id);
-    invoke("set_speaker", { name: found ? found.label : "" }); await sound?.setSinkId?.(found ? id : "").catch(() => toast(T("speakerBad")));
+    invoke("set_speaker", { name: found ? found.label : "" }); const now = sound; await now?.setSinkId?.(found ? id : "").catch(() => { if (now === sound) toast(T("speakerBad")); }); // not when one has left in the meantime
   }
   // The microphone as it is, unless one made it louder or quieter.
   const spoken = () => boost?.track || mic;
@@ -74,8 +74,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
 
   // ---- Saved rooms: who is inside each, seen without entering ----
   const outside = new Map(); // by code: { people, online, banned }
-  let chosen = null, drawn = "";
-  function presence({ code, ...v }) { const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); if (typeof v.icon === "string") stored("icon:" + code, v.icon); named(code, v.name); renderRooms(); }
+  let chosen = null, drawn = "", fresh = ""; // fresh: just joined, and not heard from yet
+  function presence({ code, ...v }) { const known = outside.get(code) || {}; outside.set(code, v.role !== undefined ? { ...known, ...v } : { role: known.role, ...v }); if (v.rooms) stored("rooms:" + code, JSON.stringify(v.rooms)); if (typeof v.icon === "string") stored("icon:" + code, v.icon); if (v.banned && fresh === code) toast(T("wasBanned")); if (fresh === code && v.role === undefined) fresh = ""; named(code, v.name); renderRooms(); }
   // A server holds one or more rooms. The first has no name of its own until an admin gives it one.
   const placesOf = (code) => { const live = (code === me?.code && me.rooms) || outside.get(code)?.rooms; if (live) return live; try { const l = JSON.parse(stored("rooms:" + code)); if (l.length) return l; } catch {} return [{ id: "main", name: "" }]; };
   const placeName = (r) => r?.name || T("mainRoom");
@@ -192,6 +192,12 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function order(code, id, to) { const ids = placesOf(code).map((r) => r.id).filter((x) => x !== id); ids.splice(to, 0, id); arrange(code, { t: "room-order", ids }); }
   // The title: the server, and which of its rooms.
   function titled() { const all = placesOf(me.code); $("roomName").replaceChildren(make("span", { textContent: me.room, dir: "auto" }), ...(all.length > 1 ? [make("i"), make("small", { textContent: placeName(all.find((r) => r.id === me.at)), dir: "auto" })] : [])); }
+  // A code or an invitation: the server joins the list and is shown, and one speaks only after pressing a room.
+  async function visit(text) {
+    const code = format(text), known = settings().rooms.find((r) => r.code === code); if (!/^([0-9A-Z]{4}-){3}[0-9A-Z]{4}(@|$)/.test(code)) return toast(T("badCode"));
+    if (!known) { stored("named:" + code, ""); outside.delete(code); fresh = code; toast(T("visited")); await invoke("room_save", { code, name: T("room") }); await home(); }
+    chosen = settings().rooms.find((r) => r.code === code)?.code || chosen; onServer(); if (!me) show("home"); else if (document.body.classList.contains("noSide")) $("sideButton").click(); renderRooms();
+  }
   // Leaves the room one is in, if any, and enters this one.
   async function go(code, name, at) { if (me && me.code === format(code)) return; await goodbye(); await enter(code, name, at); }
 
@@ -204,6 +210,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (owner === undefined) return; const was = silenced(me), before = me.roles; me.roles = { owner, admins, bans, mutes }; me.rooms = rooms; if (rooms) stored("rooms:" + me.code, JSON.stringify(rooms));
     if (before) for (const a of admins) if (!before.admins.some((x) => x.pid === a.pid)) { if (a.pid === me.pid) toast(T("youAdmin")); else if (owner === me.pid) toast(T("isAdmin", called(a.name))); }
     named(me.code, name);
+    // Those who only look at the server know it by the name that is kept there, so the first of its admins to enter puts it there.
+    if (!name && rank(me.pid) && !me.told && !["روم", "Room", "سيرفر", "Server"].includes(me.room)) { me.told = true; stored("named:" + me.code, me.room); invoke("room_name", { name: me.room }); }
     for (const m of members.values()) heardAt(m);
     if (silenced(me) !== was) { if (!was && me.mic) { me.mic = false; if (mic) mic.enabled = false; changed(); } toast(T(was ? "unsilencedYou" : "silencedYou")); }
     renderMembers(); renderManage();
@@ -492,14 +500,14 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
         $("grid").append(t.el); tiles.set(key, t);
         if (share === "mine") {
           t.number = ++numbers; t.el.classList.add("mine"); t.state = "mineOn";
-          engine("own_tile", { id: t.number }).then(() => { t.live = true; layout(); }, () => { t.state = "mineNoView"; syncTiles(); });
+          engine("own_tile", { id: t.number }).then(() => { t.live = true; t.el.classList.add("shown"); layout(); }, () => { t.state = "mineNoView"; syncTiles(); });
         } else if (share) {
           t.number = ++numbers; t.state = SHARE.connecting;
           engine("tile_open", { id: t.number, code: m.share || m.who, volume: shareLevel(m), fast: quick(m) }).catch(() => { t.state = "sHere"; syncTiles(); });
         } else { t.video = make("video", { muted: true, autoplay: true, playsInline: true, className: m === me ? "mirror" : "" }); t.pic.append(t.video); }
       }
       t.name.textContent = t.share === "mine" ? T("myShare", me.shares) : m === me ? T("you") : t.share ? T("theirShare", called(m.name)) : called(m.name);
-      if (t.number) t.pic.textContent = t.live && t.share !== "mine" ? "" : T(t.state);
+      t.el.classList.toggle("shown", !!t.live); if (t.number) t.pic.textContent = t.live && t.share !== "mine" ? "" : T(t.state);
       play(t.video, picture(m));
     }
     const back = [...members.values()].filter((m) => m.sharing && closed.has(place(m))).map((m) => make("button", { onclick: () => setClosed(m, false) }, icon("eye"), make("span", { textContent: T("backShare", called(m.name)) })));
@@ -523,7 +531,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function hover(t) {
     clearTimeout(unhover);
     if (hovered !== t) { hovered?.el.classList.remove("hover"); hovered = t; t?.el.classList.add("hover"); layout(); }
-    if (t) unhover = setTimeout(() => (t.label.matches(":hover") || menu.m === t.m ? hover(t) : hover(null)), 1800);
+    if (t) unhover = setTimeout(() => (t.label.matches(":hover") || menu.m === t.m ? hover(t) : hover(null)), finger.matches ? 3200 : 1800);
   }
   // As many columns as give every picture the most room.
   function fit(n, W, H, gap, extra = 0) {
@@ -837,5 +845,5 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
 
   // While this account is here from another device too, a share of this one goes by a name of its own.
   const shareName = () => ([...members.values()].some(own) ? me.id : "");
-  return { shareName, doubled, go, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
+  return { shareName, doubled, go, visit, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
 }

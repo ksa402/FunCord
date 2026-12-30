@@ -1,5 +1,6 @@
 // Three isolated copies of the app meet in a room (testing build). Env: SHOTS=dir, NO_DIRECT=1 (everything must take the way round)
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const joinBy = require("./join.cjs");
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs"), blocked = !!process.env.NO_DIRECT;
 const q = (s) => `document.querySelector(${JSON.stringify(s)})`, all = (s) => `document.querySelectorAll(${JSON.stringify(s)})`;
 (async () => {
@@ -14,7 +15,7 @@ const q = (s) => `document.querySelector(${JSON.stringify(s)})`, all = (s) => `d
   await a.shot("home3.png");
   await a.js("document.getElementById('newRoomName').value='روم الاختبار';document.getElementById('newRoom').requestSubmit()");
   await a.until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))"); const code = await a.js("(document.body.dataset.code||'')");
-  for (const x of [b, c]) await x.js(`document.getElementById('joinCode').value='${code.toLowerCase()}';document.getElementById('joinRoom').requestSubmit()`);
+  for (const x of [b, c]) await x.js(joinBy(code.toLowerCase()));
   for (const x of [a, b, c]) await x.until(`${all(".person")}.length===3 && ![...${all(".person small")}].some(s=>s.textContent.includes('يتصل'))`, 40000);
   assert.equal(await c.js("document.getElementById('roomName').textContent"), "روم الاختبار"); assert.ok(await a.js(`[...${all(".person b")}].some(x=>x.textContent==='<b>خالد</b>')`)); console.log("ok three members connected, room name and plain-text names arrive");
   const pings = (x) => x.js(`[...${all(".person")}].map(p=>[p.querySelector('b').textContent.replace(' (أنت)',''),p.querySelector('.ping').hidden?null:p.querySelector('.ping').textContent]).sort().map(p=>p[1])`);

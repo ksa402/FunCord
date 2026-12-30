@@ -46,6 +46,22 @@ pub fn mark(s: &Settings) -> String {
     use sha2::Digest;
     secure::hex(&sha2::Sha256::digest(content(s).to_string()))[..16].to_string()
 }
+/// Every room once. Another device may write its code with the server's name, and this one without.
+pub fn tidy(s: &mut Settings) {
+    for list in [&mut s.rooms, &mut s.friends] {
+        let mut once: Vec<Friend> = vec![];
+        for mut f in std::mem::take(list) {
+            f.code = secure::format_code(&f.code);
+            if !once.iter().any(|o| secure::same_code(&o.code, &f.code)) {
+                once.push(f);
+            }
+        }
+        *list = once;
+    }
+    for h in &mut s.hidden {
+        *h = s.rooms.iter().find(|r| secure::same_code(&r.code, h)).map_or_else(|| secure::format_code(h), |r| r.code.clone());
+    }
+}
 /// Takes over what another computer of the same person kept. `mine_too`: this one had news of its own, so rooms of both stay.
 pub fn adopt(s: &mut Settings, v: &Value, mine_too: bool) -> bool {
     let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
@@ -56,7 +72,7 @@ pub fn adopt(s: &mut Settings, v: &Value, mine_too: bool) -> bool {
     let join = |mut new: Vec<Friend>, old: &[Friend]| {
         if mine_too {
             for o in old {
-                if !new.iter().any(|n| n.code == o.code) {
+                if !new.iter().any(|n| secure::same_code(&n.code, &o.code)) {
                     new.push(o.clone());
                 }
             }
@@ -66,6 +82,7 @@ pub fn adopt(s: &mut Settings, v: &Value, mine_too: bool) -> bool {
     s.rooms = join(list("rooms"), &s.rooms);
     s.friends = join(list("friends"), &s.friends);
     s.hidden = serde_json::from_value(v["hidden"].clone()).unwrap_or_default();
+    tidy(s);
     (s.device, s.code, s.token) = (text("device"), text("code"), text("token"));
     if !mine_too || s.name.is_empty() {
         s.name = text("name").chars().take(32).collect();

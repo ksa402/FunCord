@@ -27,6 +27,7 @@ export const secure = {
   usual(host, came) { usual = host; cameWith = came; },
   server: (code) => wsOf(hostOf(after(code) ?? "") || usual),
   on: (code, host) => secure.format(host ? clean(code) + "@" + host : code),
+  same: (a, b) => clean(a) === clean(b) && secure.server(a) === secure.server(b), // the same room, however its server is written
   invite: (code) => (code.includes("@") || !usual ? code : code + "@" + usual),
   format(t) { const code = (clean(t).match(/.{1,4}/g) || []).join("-"), host = after(t) === null ? null : hostOf(after(t)); return host && !(cameWith && host === usual) ? code + "@" + host : code; },
   share: (code) => Room.make(code, "shoof-v1"), party: (code) => Room.make(code, "shoof-party-v1"), vault: (secret, what) => Room.make(secret, `shoof-${what}-v1`),
@@ -65,11 +66,16 @@ export const vault = {
   async putFace(server, key, face) { const r = await secure.vault(key, "face"); return (await vault.once(`${server}/vault/${r.id}`, { t: "put", once: true, d: await r.seal("face", face) }))?.t === "saved"; },
   async getFace(server, key) { const r = await secure.vault(key, "face"), m = await vault.once(`${server}/vault/${r.id}`, { t: "get" }), f = m?.d && (await r.unseal("face", m.d).catch(() => null)); return vault.isFace(f) ? f : null; },
   content: (s) => ({ name: s.name, face: s.face, faceKey: s.faceKey, rooms: s.rooms, hidden: s.hidden, device: s.device, code: s.code, token: s.token, friends: s.friends.slice(0, 60) }),
+  /// Every room once. Another device may write its code with the server's name, and this one without.
+  tidy(s) {
+    for (const k of ["rooms", "friends"]) { const once = []; for (const f of s[k]) { const code = secure.format(f.code); if (!once.some((o) => secure.same(o.code, code))) once.push({ ...f, code }); } s[k] = once; }
+    s.hidden = s.hidden.map((h) => s.rooms.find((r) => secure.same(r.code, h))?.code || secure.format(h));
+  },
   /// Takes over what another device of the same person kept. `both`: this one had news of its own, so the servers of both stay.
   adopt(s, v, both) {
     if (!secure.isHex(v?.device, 64) || !secure.isHex(v.token, 64) || !secure.isCode(v.code || "")) return false;
-    const list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x?.code === "string" && typeof x.name === "string").map(({ code, name }) => ({ code, name })) : []), join = (l, old) => [...l, ...(both ? old.filter((o) => !l.some((n) => n.code === o.code)) : [])];
-    s.rooms = join(list(v.rooms), s.rooms); s.friends = join(list(v.friends), s.friends); s.hidden = Array.isArray(v.hidden) ? v.hidden.filter((h) => typeof h === "string") : []; Object.assign(s, { device: v.device, code: v.code, token: v.token });
+    const list = (l) => (Array.isArray(l) ? l.filter((x) => typeof x?.code === "string" && typeof x.name === "string").map(({ code, name }) => ({ code, name })) : []), join = (l, old) => [...l, ...(both ? old : [])];
+    s.rooms = join(list(v.rooms), s.rooms); s.friends = join(list(v.friends), s.friends); s.hidden = Array.isArray(v.hidden) ? v.hidden.filter((h) => typeof h === "string") : []; Object.assign(s, { device: v.device, code: v.code, token: v.token }); vault.tidy(s);
     if (!both || !s.name) { s.name = String(v.name || "").slice(0, 32); const f = vault.isFace(v.face) && secure.isHex(v.faceKey, 32); s.face = f ? v.face : ""; s.faceKey = f ? v.faceKey : ""; }
     return true;
   },

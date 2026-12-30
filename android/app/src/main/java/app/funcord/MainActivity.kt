@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private var share: Share? = null
     private var inRoom = false
     private var full = false
+    private var tint = 0 // the page's own colour, seen round it
 
     // One question to the person at a time; whoever asked gets the answer.
     private var granted: (() -> Unit)? = null
@@ -132,12 +133,12 @@ class MainActivity : ComponentActivity() {
     private fun endShare() { val s = share ?: return; share = null; s.close(); service() }
 
     private fun fullscreen(on: Boolean) {
-        full = on; val bars = WindowCompat.getInsetsController(window, frame)
+        full = on; frame.setBackgroundColor(if (on || tint == 0) Color.BLACK else tint); val bars = WindowCompat.getInsetsController(window, frame)
         if (on) { bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; bars.hide(WindowInsetsCompat.Type.systemBars()); requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE } else { bars.show(WindowInsetsCompat.Type.systemBars()); requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         ViewCompat.requestApplyInsets(frame)
     }
-    private fun look(color: String, light: Boolean) { frame.setBackgroundColor(Color.parseColor(color)); WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light } }
+    private fun look(color: String, light: Boolean) { tint = Color.parseColor(color); if (!full) frame.setBackgroundColor(tint); WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light } }
 
     /** The version on GitHub, when it is newer than this one. */
     private fun newer(answer: (Any?) -> Unit) = thread {

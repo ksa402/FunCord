@@ -44,5 +44,5 @@ exports.pictures = async ({ open, js, until, click, mouse, wait, cmd, inside }) 
   await click("#micMore"); await until("!!document.getElementById('micLevel')"); await wait(600); await shot("sound", [470, 60, 660, 610]);
   await click("#micMore"); await click("[data-side=mates]"); await mouse(900, 300); await shot("friends", [0, 0, 322, 480]);
   await click("#settingsButton"); await click("[data-tab=watching]"); await wait(300); await shot("settings-screens", "#settings"); await click("[data-tab=voice]"); await wait(900); await shot("settings-voice", "#settings"); await js("document.getElementById('settings').close()");
-  await click("#shareButton"); await until("document.querySelectorAll('.source').length===4"); await wait(300); assert.ok(await js("[...document.querySelectorAll('.source')].every(e=>e.scrollHeight<=e.clientHeight+1)"), "a source is cut off"); await shot("picker", "#picker"); console.log("pictures made");
+  await click("#shareButton"); await until("document.querySelectorAll('.source.seen').length===2"); await wait(300); assert.ok(await js("[...document.querySelectorAll('.source')].every(e=>e.scrollHeight<=e.clientHeight+1)"), "a source is cut off"); await shot("picker", "#picker"); console.log("pictures made");
 };

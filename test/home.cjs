@@ -1,13 +1,14 @@
 // The first screen: saved rooms and who is in them; the owner, admins, sending out and banning. (testing build)
 // Env: SHOTS=dir, OLD=an older testing build that takes part too, AT=@server for a room elsewhere than the build's own server
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const joinBy = require("./join.cjs");
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs");
 const all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`, card = `document.getElementById('lobby')`;
 (async () => {
   const names = ["سعد", "خالد", "فهد"], [a, b, c] = await Promise.all(names.map((n, i) => launch("h" + i, i, { FUNCORD_SOURCE: "test:1280x720" })));
   for (const x of [a, b, c]) await x.until("document.body.dataset.view==='hello'"); await a.shot("hello.png");
   for (const [i, x] of [a, b, c].entries()) await x.hello(names[i]); assert.ok(await a.js("!document.getElementById('noRooms').hidden"));
-  const join = (x, code) => x.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`);
+  const join = (x, code) => x.js(joinBy(code));
   await a.js("document.querySelector('#noRooms .makeRoom').click()"); assert.ok(await a.js("document.getElementById('makeBox').open"));
   await a.js("document.getElementById('newRoomName').value='سيرفر الأصحاب';document.getElementById('newRoom').requestSubmit()"); await a.until("document.body.dataset.view==='room'");
   const code = await a.js("(document.body.dataset.code||'')");

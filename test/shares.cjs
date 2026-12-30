@@ -1,12 +1,13 @@
 // One's own share is shown and named, the choice is plain to see, a share put away comes back, one share fills the whole screen. (testing build) Env: SHOTS=dir
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const joinBy = require("./join.cjs");
 const assert = require("assert"), { launch, wait, end } = require("./apps.cjs"), all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`;
 const snap = async (x, name) => { if (!process.env.SHOTS) return; await wait(700); require("child_process").execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", require("path").join(__dirname, "snap.ps1"), x.pid, process.env.SHOTS.replace(/\//g, "\\")]); require("fs").renameSync(`${process.env.SHOTS}/watch-idle.png`, `${process.env.SHOTS}/${name}.png`); };
 (async () => {
   const [a, b] = await Promise.all([launch("a", 0, { FUNCORD_SOURCE: "test:1920x1080" }), launch("b", 1, { FUNCORD_SOURCE: "test:2560x1440" })]);
   await a.hello("سعد"); await a.choose("themeChoice", "black"); await b.hello("فهد");
   await a.js("document.getElementById('newRoom').requestSubmit()"); await a.until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))"); const code = await a.js("(document.body.dataset.code||'')");
-  await b.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`); await a.until(`${all(".person")}.length===2 && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`, 30000);
+  await b.js(joinBy(code)); await a.until(`${all(".person")}.length===2 && !${all(".person small")}.some(s=>s.textContent.includes('يتصل'))`, 30000);
   for (const x of [a, b]) await x.until("document.getElementById('micButton').classList.contains('on')"); console.log("ok microphones are on from the start");
   await a.click("shareButton"); await a.until(`${all(".source")}.length>1`); await a.js(`${all(".source")}[1].click()`);
   await wait(400); const marked = await a.js(`${all(".source")}.map(s=>s.getAttribute('aria-pressed')==='true'&&getComputedStyle(s).boxShadow.includes(getComputedStyle(document.getElementById('goShare')).backgroundColor)&&s.querySelector('.check').textContent==='محدد')`); assert.deepEqual(marked.map(Boolean), marked.map((_, i) => i === 1));

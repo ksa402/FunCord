@@ -251,6 +251,7 @@ const commands = {
   },
   window_do: () => false, new_code: () => edit((s) => { s.code = secure.newCode(); s.token = hex(32); }),
   forget_friend: ({ code }) => edit((s) => { s.friends = s.friends.filter((f) => f.code !== code); }), remember_friend: ({ code, name }) => edit((s) => { s.friends = [{ code, name: short(name) }, ...s.friends.filter((f) => f.code !== code)].slice(0, 60); }),
+  source_picture: () => "",
   list_sources: () => [{ id: "ask", screen: false, primary: true, name: s.lang === "en" ? (native ? "This phone's screen" : "Screen, window or tab") : native ? "شاشة الجوال" : "شاشة أو نافذة أو تبويب", detail: "", image: "" }],
   host_start: hostStart, host_stop() { host?.stop(); host = null; }, host_status: () => host?.status() || null, host_kick: ({ id }) => host?.kick(id),
   async view_start({ code, fast }) {
@@ -272,8 +273,8 @@ const commands = {
   room_admin: ({ id, pid, on, name }) => party(async (r) => ({ t: "admin", id, pid, on, d: await r.seal("card", { name }) })),
   camera_took() {}, watch_rooms() { watchRooms(); publish(); },
   room_rename: ({ code, name }) => edit((s) => { for (const r of s.rooms) if (r.code === code) r.name = name.trim().slice(0, 32); }),
-  room_save({ code, name }) { code = secure.format(code); edit((s) => { s.rooms = [{ code, name: name.trim().slice(0, 32) }, ...s.rooms.filter((r) => r.code !== code)]; }); watchRooms(); publish(); },
-  room_forget({ code }) { edit((s) => { s.rooms = s.rooms.filter((r) => r.code !== code); }); watchRooms(); },
+  room_save({ code, name }) { code = secure.format(code); edit((s) => { s.rooms = [{ code, name: name.trim().slice(0, 32) }, ...s.rooms.filter((r) => !secure.same(r.code, code))]; }); watchRooms(); publish(); },
+  room_forget({ code }) { edit((s) => { s.rooms = s.rooms.filter((r) => !secure.same(r.code, code)); }); watchRooms(); },
   own_tile({ id }) { if (!host || !inside) throw "not sharing"; if (!host.stream) throw "no view"; const t = new Tile(id); t.show(host.stream); inside.tiles.set(id, t); },
   tile_open({ id, code, volume, fast }) {
     if (!secure.isCode(code)) throw "code"; if (!inside) throw "no room"; const t = new Tile(id); inside.tiles.set(id, t);
@@ -297,7 +298,7 @@ async function begin() {
   document.getElementById("room").append(layer); document.body.classList.add(native ? "app" : "web"); document.body.classList.toggle("noShare", !native?.share && !navigator.mediaDevices?.getDisplayMedia);
   // The server this page came from is the one it speaks to, unless the page says another.
   if (!s.usual) { const at = window.FUNCORD_SERVER ?? (await fetch("server.txt").then((r) => (r.ok ? r.text() : "")).catch(() => "")).trim(); s.usual = at === "same" ? location.host : secure.hostOf(at) || ""; save(); }
-  know(); const q = new URLSearchParams(location.hash.slice(1)), code = decodeURIComponent(location.hash.slice(1));
+  know(); vault.tidy(s); save(); const q = new URLSearchParams(location.hash.slice(1)), code = decodeURIComponent(location.hash.slice(1));
   if (location.hash) history.replaceState(null, "", location.pathname);
   if (q.get("ticket")) await finish(q.get("ticket"), q.get("state")).catch((e) => console.warn("sign-in", e)); else if (secure.isCode(code)) window.FUNCORD_INVITED = secure.format(code);
   meet(); keepAccount();

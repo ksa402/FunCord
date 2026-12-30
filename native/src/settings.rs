@@ -135,6 +135,7 @@ pub fn load() -> Settings {
         settings.usual = host;
     }
     know_server(&settings);
+    crate::vault::tidy(&mut settings);
     save(&settings);
     settings
 }

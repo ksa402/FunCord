@@ -1,5 +1,6 @@
 // Ctrl and the wheel over a shared screen in the real program: Windows' own message to the picture brings it closer. (testing build) Env: SHOTS=dir
 process.env.FLAGS = "--use-fake-device-for-media-stream --mute-audio --autoplay-policy=no-user-gesture-required";
+const joinBy = require("./join.cjs");
 const assert = require("assert"), path = require("path"), { launch, wait, end } = require("./apps.cjs"), { execFileSync } = require("child_process"), all = (s) => `[...document.querySelectorAll(${JSON.stringify(s)})]`;
 const snap = async (x, name) => { if (!process.env.SHOTS) return; await wait(500); execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "snap.ps1"), x.pid, process.env.SHOTS.replace(/\//g, "\\")]); require("fs").renameSync(`${process.env.SHOTS}/watch-idle.png`, `${process.env.SHOTS}/${name}.png`); };
 /// Sends wheel turns with Ctrl to every visible picture of this copy, at a part of its size. Only to windows of the process started here.
@@ -13,7 +14,7 @@ public static int Go(uint pid, int turns, double fx, double fy, int keys) { int 
 (async () => {
   const [a, b] = await Promise.all([launch("a", 0), launch("b", 1, { FUNCORD_SOURCE: "test:1920x1080" })]); await a.hello("سعد"); await b.hello("فهد");
   await a.js("document.getElementById('newRoom').requestSubmit()"); await a.until("/^([0-9A-Z]{4}-){3}/.test((document.body.dataset.code||''))"); const code = await a.js("document.body.dataset.code");
-  await b.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`); await b.until("document.body.dataset.view==='room'"); await b.click("shareButton"); await b.until("!document.getElementById('goShare').disabled"); await b.js("document.getElementById('withAudio').checked=false"); await b.click("goShare");
+  await b.js(joinBy(code)); await b.until("document.body.dataset.view==='room'"); await b.click("shareButton"); await b.until("!document.getElementById('goShare').disabled"); await b.js("document.getElementById('withAudio').checked=false"); await b.click("goShare");
   await a.until(`${all(".tile")}.some(t=>/fps/.test(t.textContent))`, 30000); await a.js("(async()=>{window.zooms=[];window.moves=[];await window.__TAURI__.event.listen('ui',({payload:{e,v}})=>{if(e==='video-zoom')zooms.push(v);if(e==='video-mouse')moves.push(v)})})()");
   const size = () => a.js(`(r=>[r.width,r.height].map(Math.round))(${all(".tile")}[0].getBoundingClientRect())`), box = await size(); await wait(3600); await snap(a, "zoom-0");
   assert.equal(wheel(a, 5, 0.25, 0.25), "1"); await a.until("zooms.length===5"); const z = await a.js("zooms.at(-1)"), d = await a.js("devicePixelRatio"); assert.ok(Math.abs(z[1] - box[0] * d / 4) < 4 && Math.abs(z[2] - box[1] * d / 4) < 4 && z[3] === 1, JSON.stringify([z, box])); assert.deepEqual(await size(), box); await snap(a, "zoom-5"); console.log("ok Windows' wheel reaches the picture, at the right place; its box keeps its size");

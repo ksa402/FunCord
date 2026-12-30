@@ -617,6 +617,11 @@ fn remember_friend(app: State<App>, code: String, name: String) {
 fn list_sources() -> Vec<Value> {
     sources::list()
 }
+/// The small picture of one of them. Slow for some programs, so each is asked for by itself.
+#[tauri::command]
+async fn source_picture(id: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || sources::image(&id)).await.unwrap_or_default()
+}
 
 #[tauri::command(async)]
 fn host_start(app: State<App>, source: String, quality: String, audio: bool, no_voice: bool, room: bool, second: String) -> Reply<String> {
@@ -912,7 +917,7 @@ fn room_rename(app: State<App>, code: String, name: String) {
 fn room_save(handle: AppHandle, app: State<App>, code: String, name: String) {
     let (code, name) = (secure::format_code(&code), name.trim().chars().take(32).collect::<String>());
     app.edit(|s| {
-        s.rooms.retain(|r| r.code != code);
+        s.rooms.retain(|r| !secure::same_code(&r.code, &code));
         s.rooms.insert(0, Friend { code, name });
     });
     app.watch_rooms();
@@ -921,7 +926,7 @@ fn room_save(handle: AppHandle, app: State<App>, code: String, name: String) {
 
 #[tauri::command]
 fn room_forget(app: State<App>, code: String) {
-    app.edit(|s| s.rooms.retain(|r| r.code != code));
+    app.edit(|s| s.rooms.retain(|r| !secure::same_code(&r.code, &code)));
     app.watch_rooms();
 }
 
@@ -1282,7 +1287,7 @@ fn main() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, host_start, host_stop, host_status, host_kick, view_start,
+            state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, source_picture, host_start, host_stop, host_status, host_kick, view_start,
             view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, server_face, set_speaker, room_rename, watch_rooms,
             room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_zoom, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
             invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now

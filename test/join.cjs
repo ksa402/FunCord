@@ -1,0 +1,2 @@
+// In the page: puts a code in, and then presses "join", as a person does who wants to speak at once.
+module.exports = (code) => `(()=>{const c=${JSON.stringify(code)},p=c.split('@')[0].replace(/[^0-9A-Za-z]/g,'').toUpperCase();document.getElementById('joinCode').value=c;document.getElementById('joinRoom').requestSubmit();const l=document.getElementById('lobby'),t=setInterval(()=>{if((l.dataset.code||'').split('@')[0].replace(/-/g,'')===p){clearInterval(t);document.getElementById('lobbyJoin').click()}},50);setTimeout(()=>clearInterval(t),9000)})()`;

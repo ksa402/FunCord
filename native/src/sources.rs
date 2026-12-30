@@ -1,4 +1,4 @@
-//! Lists what can be shared, with thumbnails.
+//! Lists what can be shared, at once, and makes the small picture of one of them when asked.
 use crate::capture::wide;
 use base64::Engine;
 use serde_json::{Value, json};
@@ -44,15 +44,9 @@ fn monitors() -> Vec<Value> {
             }
             let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
             let _ = EnumDisplaySettingsW(PCWSTR(info.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode);
-            let r = info.monitorInfo.rcMonitor;
-            let screen = GetDC(None);
-            let image = picture((r.right - r.left, r.bottom - r.top), |dc, x, y, w, h| {
-                let _ = StretchBlt(dc, x, y, w, h, Some(screen), r.left, r.top, r.right - r.left, r.bottom - r.top, SRCCOPY);
-            });
-            ReleaseDC(None, screen);
             list.push(json!({
                 "id": format!("monitor:{}", wide(&info.szDevice)), "screen": true, "primary": info.monitorInfo.dwFlags & 1 != 0, "name": "",
-                "detail": format!("{}×{} · {}Hz", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency), "image": image,
+                "detail": format!("{}×{} · {}Hz", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency), "image": "",
             }));
         }
     }
@@ -86,13 +80,48 @@ unsafe fn window(h: HWND) -> Option<Value> {
         if size.0 < 80 || size.1 < 60 {
             return None;
         }
+        Some(json!({ "id": format!("window:{}", h.0 as isize), "screen": false, "primary": false, "name": wide(&text), "detail": "", "image": "" }))
+    }
+}
+
+/// The small picture of one screen or window, as a data URL. Empty when there is none.
+pub fn image(id: &str) -> String {
+    match id.split_once(':') {
+        Some(("monitor", name)) => monitor_image(name),
+        Some(("window", h)) => h.parse::<isize>().map(|h| window_image(HWND(h as _))).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn monitor_image(name: &str) -> String {
+    let device: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+    unsafe {
+        if !EnumDisplaySettingsW(PCWSTR(device.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool() {
+            return String::new();
+        }
+        let (at, w, h) = (mode.Anonymous1.Anonymous2.dmPosition, mode.dmPelsWidth as i32, mode.dmPelsHeight as i32);
+        let screen = GetDC(None);
+        let image = picture((w, h), |dc, x, y, tw, th| {
+            let _ = StretchBlt(dc, x, y, tw, th, Some(screen), at.x, at.y, w, h, SRCCOPY);
+        });
+        ReleaseDC(None, screen);
+        image
+    }
+}
+
+fn window_image(h: HWND) -> String {
+    let mut r = RECT::default();
+    unsafe {
+        // A hung program would never answer.
+        if GetWindowRect(h, &mut r).is_err() || IsHungAppWindow(h).as_bool() {
+            return String::new();
+        }
+        let size = (r.right - r.left, r.bottom - r.top);
         let screen = GetDC(None);
         let (dc, bmp) = (CreateCompatibleDC(Some(screen)), CreateCompatibleBitmap(screen, size.0, size.1));
         let old = SelectObject(dc, bmp.into());
-        // A hung program would freeze the list: skip its picture. (2 = include hardware-rendered content)
-        if !IsHungAppWindow(h).as_bool() {
-            let _ = PrintWindow(h, dc, PRINT_WINDOW_FLAGS(2));
-        }
+        let _ = PrintWindow(h, dc, PRINT_WINDOW_FLAGS(2)); // 2 = include hardware-rendered content
         let image = picture(size, |to, x, y, w, hh| {
             let _ = StretchBlt(to, x, y, w, hh, Some(dc), 0, 0, size.0, size.1, SRCCOPY);
         });
@@ -100,7 +129,7 @@ unsafe fn window(h: HWND) -> Option<Value> {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
-        Some(json!({ "id": format!("window:{}", h.0 as isize), "screen": false, "primary": false, "name": wide(&text), "detail": "", "image": image }))
+        image
     }
 }
 

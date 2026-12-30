@@ -34,7 +34,7 @@ const source = process.env.SOURCE || "test:2560x1440";
   await st(h, "host_stop"); await v.until("document.getElementById('statusTitle').textContent.includes('ما بدأ')"); console.log("ok viewer returns to waiting on stop");
   await share(); await v.until(LIVE); console.log("ok friend reconnects by itself");
   await h.js("(async()=>{const c=window.__TAURI__.core;const s=await c.invoke('host_status');await c.invoke('host_kick',{id:s.viewers[0].id})})()");
-  await v.until("!document.getElementById('home').hidden"); assert.equal(await v.js("document.querySelectorAll('#friends li').length"), 1); console.log("ok kick, friend saved");
+  await v.until("!document.getElementById('home').hidden"); await v.until("document.querySelectorAll('#friends li').length===1"); console.log("ok kick, friend saved");
   await v.js("document.querySelector('#friends button').click()"); await v.until("document.getElementById('toast').textContent.includes('أخرجك')"); await v.until("!document.getElementById('home').hidden"); console.log("ok sent away stays out of this share");
   await st(h, "host_stop"); await share(); await v.js("document.querySelector('#friends button').click()"); await v.until(LIVE); console.log("ok and may watch the next one");
   await v.until("window.__TAURI__.core.invoke('view_status').then(s=>s.fast && s.cushion<=300)"); await v.click("watchMode"); await v.until("window.__TAURI__.core.invoke('view_status').then(s=>!s.fast)"); await v.click("watchMode"); await h.until("window.__TAURI__.core.invoke('host_status').then(s=>s.viewers[0]?.fast)"); console.log("ok less delay chosen by the viewer reaches the sharer"); await v.click("leave");

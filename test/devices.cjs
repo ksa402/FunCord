@@ -1,9 +1,10 @@
 // One account in one room from several devices at once, while others share: every device sees every screen and keeps it.
 // node test/devices.cjs   env: SHOTS=dir, NO_APP=1 (browsers only), SITE=address
+const joinBy = require("./join.cjs");
 const assert = require("assert"), { backend, browser, wait, end, PORT } = require("./browser.cjs");
 let app; const status = (x) => x.js("window.__TAURI__.core.invoke('tile_status')"), live = (n) => `[...document.querySelectorAll('.tile:not(.mine)')].filter(t=>/fps/.test(t.textContent)).length===${n}`;
 const share = async (x) => { await x.js("document.getElementById('shareButton').click()"); await x.until("!document.getElementById('goShare').disabled"); await x.js("document.getElementById('withAudio').checked=false;document.getElementById('goShare').click()"); await x.until("document.getElementById('shareButton').classList.contains('on')"); };
-const join = async (x, code) => { await x.js(`document.getElementById('joinCode').value='${code}';document.getElementById('joinRoom').requestSubmit()`); await x.until("document.body.dataset.view==='room'"); };
+const join = async (x, code) => { await x.js(joinBy(code)); await x.until("document.body.dataset.view==='room'"); };
 /// Pictures keep arriving on every one of them, for as long as it takes a wrong reconnection to show.
 async function keeps(what, list, screens) {
   for (const x of list) await x.until(live(screens), 25000); const before = await Promise.all(list.map(status)); await wait(12000); const after = await Promise.all(list.map(status));

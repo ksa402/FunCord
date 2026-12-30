@@ -73,6 +73,10 @@ pub fn invite(code: &str) -> String {
     let host = USUAL.read().unwrap().0.clone();
     if code.contains('@') || host.is_empty() { code.into() } else { format!("{code}@{host}") }
 }
+/// The same room, however its server is written.
+pub fn same_code(a: &str, b: &str) -> bool {
+    clean_code(a) == clean_code(b) && server(a) == server(b)
+}
 /// The secret part only.
 pub fn clean_code(text: &str) -> String {
     text.split('@').next().unwrap_or("").to_uppercase()
@@ -224,6 +228,11 @@ mod test {
         set_usual("funcord.example.dev", false);
         assert!(server(bare) == "wss://funcord.example.dev" && invite(bare) == own && format_code(&own) == own);
         set_usual("funcord.example.dev", true);
+        // Another device wrote the same rooms with the server's name: each is there once, and what was hidden stays hidden.
+        let room = |code: &str| crate::settings::Friend { code: code.into(), name: "x".into() };
+        let mut s = crate::settings::Settings { rooms: vec![room(&own), room(bare), room("1111-2222-3333-4444@other.dev")], hidden: vec![own.clone()], ..Default::default() };
+        crate::vault::tidy(&mut s);
+        assert!(s.rooms.len() == 2 && s.rooms[0].code == bare && s.hidden == [bare] && same_code(&own, bare));
         assert!(format_code(&own) == bare && invite(bare) == own && invite("X@other.dev") == "X@other.dev");
         for bad in ["", "nodot", "a b.c", "x.y:99999", "u@v.w", ".a.b"] {
             assert!(!is_code(&format!("B3K6-ZSQB-CEJ6-7G10@{bad}")), "{bad}");
