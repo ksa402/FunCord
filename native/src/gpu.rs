@@ -154,6 +154,10 @@ impl Scaler {
 
     /// Scales `source` (visible size `self.input`) into `target`, letterboxed.
     pub fn run(&self, source: &ID3D11Texture2D, slice: u32, target: &ID3D11Texture2D) -> Result<()> {
+        self.run_part(source, slice, target, RECT { left: 0, top: 0, right: self.input.0 as i32, bottom: self.input.1 as i32 })
+    }
+    /// Only this part of the source, as large as the whole would be.
+    pub fn run_part(&self, source: &ID3D11Texture2D, slice: u32, target: &ID3D11Texture2D, src: RECT) -> Result<()> {
         unsafe {
             let mut in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC { ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D, ..Default::default() };
             in_desc.Anonymous.Texture2D = D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: slice };
@@ -162,7 +166,6 @@ impl Scaler {
             self.gpu.video.CreateVideoProcessorInputView(source, &self.enumerator, &in_desc, Some(&mut input))?;
             self.gpu.video.CreateVideoProcessorOutputView(target, &self.enumerator, &out_desc, Some(&mut output))?;
             let (sw, sh) = self.input;
-            let src = RECT { left: 0, top: 0, right: sw as i32, bottom: sh as i32 };
             let dst = fit(sw, sh, self.output.0, self.output.1);
             self.gpu.vctx.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&src));
             self.gpu.vctx.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&dst));

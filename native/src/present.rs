@@ -4,7 +4,8 @@ use crate::gpu::{Gpu, Scaler};
 use crate::viewer::Presenter;
 use anyhow::Result;
 use serde_json::json;
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
@@ -22,13 +23,56 @@ static UI: OnceLock<Ui> = OnceLock::new();
 const SHAPE: u32 = WM_APP + 1;
 static HIDE_CURSOR: AtomicBool = AtomicBool::new(false);
 
+/// The part of a picture that is shown: how many times larger, and where its left and top edge lie in the whole (0 to 1).
+#[derive(Clone, Copy, PartialEq)]
+pub struct Zoom(pub f32, pub f32, pub f32);
+const WHOLE: Zoom = Zoom(1.0, 0.0, 0.0);
+/// By surface; those that show everything are not listed.
+static ZOOMS: Mutex<Option<HashMap<isize, Zoom>>> = Mutex::new(None);
+
+impl Zoom {
+    fn of(hwnd: isize) -> Zoom {
+        ZOOMS.lock().unwrap().as_ref().and_then(|z| z.get(&hwnd).copied()).unwrap_or(WHOLE)
+    }
+    /// The same part in the picture's own pixels. Video needs even numbers.
+    fn within(self, (w, h): (u32, u32)) -> RECT {
+        let Zoom(z, x, y) = self;
+        let span = |from: f32, all: u32| {
+            let size = ((all as f32 / z) as i32 & !1).clamp(2, all as i32);
+            let start = ((from * all as f32) as i32 & !1).clamp(0, all as i32 - size);
+            (start, start + size)
+        };
+        let ((left, right), (top, bottom)) = (span(x, w), span(y, h));
+        if z <= 1.0 { RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 } } else { RECT { left, top, right, bottom } }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn zoomed_parts_stay_inside() {
+    let part = |z, x, y, size| { let r = Zoom(z, x, y).within(size); (r.left, r.top, r.right, r.bottom) };
+    assert_eq!(part(1.0, 0.0, 0.0, (1921, 1081)), (0, 0, 1921, 1081));
+    assert_eq!(part(2.0, 0.5, 0.5, (1920, 1080)), (960, 540, 1920, 1080));
+    assert_eq!(part(2.0, 9.0, -1.0, (1920, 1080)), (960, 0, 1920, 540));
+    assert_eq!(part(8.0, 0.875, 0.875, (15, 9)), (12, 6, 14, 8)); // tiny ones too
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     static LAST: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(-1);
     unsafe {
         match msg {
             // Windows repeats this message without movement when windows change beneath the pointer: only the place on the screen tells.
             WM_MOUSEMOVE if { let at = GetMessagePos() as isize; LAST.swap(at, Relaxed) != at } => {
-                UI.get().inspect(|ui| ui("video-mouse", json!(GetWindowLongPtrW(hwnd, GWLP_USERDATA))));
+                let at = ((l.0 & 0xffff) as i16, (l.0 >> 16 & 0xffff) as i16);
+                UI.get().inspect(|ui| ui("video-mouse", json!([GetWindowLongPtrW(hwnd, GWLP_USERDATA), at.0, at.1])));
+                LRESULT(0)
+            }
+            // Ctrl and the wheel: closer to what lies under the pointer, or back.
+            WM_MOUSEWHEEL if w.0 & 0x0008 != 0 => {
+                let mut at = POINT { x: (l.0 & 0xffff) as i16 as i32, y: (l.0 >> 16 & 0xffff) as i16 as i32 };
+                let _ = ScreenToClient(hwnd, &mut at);
+                let turn = (w.0 >> 16 & 0xffff) as i16 as f32 / 120.0;
+                UI.get().inspect(|ui| ui("video-zoom", json!([GetWindowLongPtrW(hwnd, GWLP_USERDATA), at.x, at.y, turn])));
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
@@ -129,7 +173,14 @@ impl Surface {
             };
         }
     }
+    /// Which part of the picture fills the surface, from its next picture on.
+    pub fn zoom(self, z: f32, x: f32, y: f32) {
+        let mut all = ZOOMS.lock().unwrap();
+        let all = all.get_or_insert_default();
+        if z > 1.0 && [z, x, y].iter().all(|v| v.is_finite()) { all.insert(self.0, Zoom(z.min(16.0), x, y)) } else { all.remove(&self.0) };
+    }
     pub fn destroy(self) {
+        self.zoom(1.0, 0.0, 0.0); // another window may get the same handle
         let _ = unsafe { DestroyWindow(self.hwnd()) };
     }
 
@@ -159,7 +210,7 @@ impl Surface {
 
     /// Shows what this computer itself shares. `screen_name` is the shared screen, if it is a screen.
     pub fn mirror(self, screen_name: Option<String>) -> Mirror {
-        Mirror { surface: self, screen_name, screen: None, last: Instant::now() - Duration::from_secs(1), waiting: true }
+        Mirror { surface: self, screen_name, screen: None, last: Instant::now() - Duration::from_secs(1), waiting: true, seen: WHOLE }
     }
 }
 
@@ -169,6 +220,7 @@ pub struct Mirror {
     screen: Option<Screen>,
     last: Instant,
     waiting: bool,
+    seen: Zoom,
 }
 
 impl Mirror {
@@ -188,11 +240,12 @@ impl Mirror {
     }
     /// `new`: the picture changed since the last call. 30 a second are enough here, and leave the graphics card to the real stream.
     pub fn draw(&mut self, gpu: &Gpu, texture: &ID3D11Texture2D, picture: (u32, u32), new: bool) {
-        self.waiting |= new;
+        let part = Zoom::of(self.surface.0);
+        self.waiting |= new || part != self.seen;
         if !self.waiting || self.last.elapsed() < Duration::from_millis(30) || !self.visible() || (self.last.elapsed() < Duration::from_millis(250) && self.sees_itself()) {
             return;
         }
-        (self.waiting, self.last) = (false, Instant::now());
+        (self.waiting, self.last, self.seen) = (false, Instant::now(), part);
         let mut r = RECT::default();
         let _ = unsafe { GetClientRect(self.surface.hwnd(), &mut r) };
         let size = (r.right as u32, r.bottom as u32);
@@ -265,7 +318,7 @@ impl Screen {
                 self.scaler = Some(s);
             }
             let back: ID3D11Texture2D = self.chain.GetBuffer(0)?;
-            self.scaler.as_ref().unwrap().run(texture, slice, &back)?;
+            self.scaler.as_ref().unwrap().run_part(texture, slice, &back, Zoom::of(self.hwnd).within(input))?;
             // No waiting: the newest picture is shown at the next refresh, without tearing.
             self.chain.Present(0, DXGI_PRESENT(0)).ok()?;
             Ok(())

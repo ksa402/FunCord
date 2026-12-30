@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "funcord"
-version = "3.5.0"
+version = "3.5.1"
 dependencies = [
  "aes-gcm",
  "anyhow",

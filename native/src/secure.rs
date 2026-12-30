@@ -145,8 +145,12 @@ impl Room {
             .map_err(|_| anyhow!("message failed authentication"))?;
         Ok(serde_json::from_slice(&plain)?)
     }
-    /// Lets a host recognise a returning friend without the proof being reusable against another host.
-    pub fn device_proof(&self, secret: &str) -> String {
+    /// Lets a host recognise a returning viewer without the proof being reusable against another host. One account may
+    /// watch from several devices at once, so each has a proof of its own: a host keeps one connection for each proof.
+    pub fn viewer_proof(&self, account: &str) -> String {
+        self.device_proof(&format!("{account}{}", computer()))
+    }
+    fn device_proof(&self, secret: &str) -> String {
         let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(secret.as_bytes()).unwrap();
         mac.update(self.id.as_bytes());
         hex(&mac.finalize().into_bytes())

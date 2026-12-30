@@ -243,7 +243,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   async function leave(message) {
     if (!me) return;
     chosen = me.code; me.card?.el.remove(); for (const d of document.querySelectorAll("#manage[open],#sure[open],#picker[open]")) d.close();
-    me = null; clearInterval(timer); clearTimeout(idle); closeMenu();
+    me = null; clearInterval(timer); clearTimeout(idle); clearTimeout(barsIdle); idle = 0; near = false; closeMenu();
     for (const m of [...members.values()]) forget(m);
     for (const t of [mic, cam]) t?.stop(); mic = cam = boost = null;
     for (const t of tiles.values()) t.el.remove(); tiles.clear(); placed = ""; send({ places: [], holes: [], quiet: false });
@@ -521,7 +521,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Name and options appear over a picture while the mouse is on it.
   let hovered = null, unhover = null, placed = "";
   function hover(t) {
-    clearTimeout(unhover); if (t) wake();
+    clearTimeout(unhover);
     if (hovered !== t) { hovered?.el.classList.remove("hover"); hovered = t; t?.el.classList.add("hover"); layout(); }
     if (t) unhover = setTimeout(() => (t.label.matches(":hover") || menu.m === t.m ? hover(t) : hover(null)), 1800);
   }
@@ -599,7 +599,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   const shaped = (n, shape) => { const t = byNumber(n); if (t && t.shape !== shape) { const first = !t.shape; t.shape = shape; if (first) instant = true; layout(); } };
   const clicked = (n) => { unfold(); if (menu.m) return closeMenu(); const t = byNumber(n); if (t && !solo) toggleFocus(t.key); };
   const doubled = (n) => { const t = byNumber(n); if (t) alone(t.key); };
-  const moved = (n) => { const t = byNumber(n); if (t) hover(t); };
+  const moved = ([n, x, y]) => { const t = byNumber(n); if (!t) return; hover(t); if (x === undefined) return wake(); const r = t.el.getBoundingClientRect(); wake(r.left + x / devicePixelRatio, r.top + y / devicePixelRatio); };
   const menuOn = ([n, x, y]) => { const t = byNumber(n); if (!t) return; const r = t.el.getBoundingClientRect(); openMenu(t.m, t.share, r.left + x / devicePixelRatio, r.top + y / devicePixelRatio); };
 
   // ---- People: small below the screens, or large when nobody shares ----
@@ -766,27 +766,51 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     actions(me.room, list, r.left, r.top - 60 - list.length * 44);
   };
   $("peopleToggle").onclick = () => $("peopleButton").click();
-  $("roomFull").onclick = () => fullscreen().then(wake);
-  // The buttons float over the pictures and leave with the mouse, unless one wants them to stay.
-  function floating() { const on = !!me && tiles.size > 0 && stored("dock") !== "always"; if (on === document.body.classList.contains("float")) return; document.body.classList.toggle("float", on); if (!on) document.body.classList.remove("dockAway"); wake(); }
-  function wake() {
+  $("roomFull").onclick = () => fullscreen().then(() => wake());
+  // The buttons float over the pictures. They come when the mouse is near their place, and go 3 seconds after it left.
+  // On the full screen everything around the pictures goes too, once the mouse rests.
+  const REST = 3000, finger = matchMedia("(hover:none)"); let near = false, barsIdle = 0;
+  const classes = document.body.classList, busy = () => !!menu.m || !!document.querySelector("dialog[open]");
+  function floating() { const on = !!me && tiles.size > 0; if (on === classes.contains("float")) return; classes.toggle("float", on); if (!on) classes.remove("dockAway"); wake(); }
+  function besideDock(x, y) {
+    const d = $("dock"), r = $("room").getBoundingClientRect(), left = r.left + d.offsetLeft - d.offsetWidth / 2, top = r.top + d.offsetTop; // where it rests, also while it is away
+    return d.offsetWidth > 0 && x > left - 60 && x < left + d.offsetWidth + 60 && y > top - 40 && y < (isFull() ? Infinity : top + d.offsetHeight + 46);
+  }
+  // Without a place: something else calls for the buttons, or a finger, which cannot come near without touching.
+  function wake(x, y) {
     if (!me) return;
-    clearTimeout(idle); const c = document.body.classList;
-    if (c.contains("quietBars")) { c.remove("quietBars"); instant = true; layout(); }
-    if (c.contains("dockAway")) { c.remove("dockAway"); follow(); }
-    if (c.contains("float") || isFull()) idle = setTimeout(rest, 2500);
+    if (classes.contains("quietBars")) { classes.remove("quietBars"); instant = true; layout(); }
+    near = x !== undefined && !finger.matches && besideDock(x, y);
+    if (near || x === undefined || finger.matches) { clearTimeout(idle); idle = 0; if (classes.contains("dockAway")) { classes.remove("dockAway"); follow(); } }
+    if (!near) dockLater();
+    clearTimeout(barsIdle); if (isFull()) barsIdle = setTimeout(restBars, REST);
   }
-  function rest() {
-    if (!me || !tiles.size) return;
-    if (document.querySelector("dialog[open]") || $("dock").matches(":hover") || menu.m || (isFull() && $("people").matches(":hover"))) return wake();
-    const c = document.body.classList; if (c.contains("float")) { c.add("dockAway"); follow(); } if (isFull()) { c.add("quietBars"); instant = true; layout(); }
+  function dockLater() { if (!idle && classes.contains("float") && !classes.contains("dockAway")) idle = setTimeout(restDock, REST); }
+  function restDock() { idle = 0; if (!me || near || !classes.contains("float")) return; if (busy()) return dockLater(); classes.add("dockAway"); follow(); }
+  function restBars() {
+    if (!me || !isFull() || !tiles.size) return;
+    if (busy() || near || document.querySelector(":is(#titleBar,#side,#people,#closed):hover")) { barsIdle = setTimeout(restBars, REST); return; }
+    classes.add("quietBars"); instant = true; layout();
   }
-  $("room").onmousemove = (e) => { if (e.moved) wake(); }; document.documentElement.addEventListener("mouseleave", () => { if (me && document.body.classList.contains("float")) { clearTimeout(idle); idle = setTimeout(rest, 700); } });
+  addEventListener("mousemove", (e) => { if (me && e.moved && document.body.dataset.view === "room") wake(e.clientX, e.clientY); });
+  document.documentElement.addEventListener("mouseleave", () => { near = false; if (me) dockLater(); });
+  // Ctrl and the wheel over a shared screen: closer to what lies under the mouse, inside the picture's own box, and back.
+  function closer(t, x, y, turn) {
+    const r = t.el.getBoundingClientRect(), old = t.part || { z: 1, x: 0, y: 0 }, z = Math.min(8, old.z * 1.2 ** turn), at = [(x - r.left) / r.width, (y - r.top) / r.height];
+    const edge = (from, p) => Math.max(0, Math.min(1 - 1 / z, from + p / old.z - p / z)); // the point under the mouse stays there
+    t.part = z < 1.02 ? { z: 1, x: 0, y: 0 } : { z, x: edge(old.x, at[0]), y: edge(old.y, at[1]) }; invoke("tile_zoom", { id: t.number, ...t.part });
+  }
+  const zoomed = ([n, x, y, turn]) => { const t = byNumber(n); if (!t) return; const r = t.el.getBoundingClientRect(); closer(t, r.left + x / devicePixelRatio, r.top + y / devicePixelRatio, turn); };
+  addEventListener("wheel", (e) => {
+    if (!e.ctrlKey || !me || covered || e.target.closest?.("#menu,#dock")) return;
+    const t = [...tiles.values()].find((t) => { const r = t.el.getBoundingClientRect(); return t.number && t.live && !t.el.hidden && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom; }); if (!t) return;
+    e.preventDefault(); const d = e.deltaMode ? e.deltaY * 33 : e.deltaY; closer(t, e.clientX, e.clientY, -d / (Math.abs(d) < 50 ? 20 : 100)); // small ones: two fingers on a touchpad
+  }, { passive: false });
   const pingChanged = () => { if (me) for (const m of [me, ...members.values()]) showPing(m); }, modeChanged = () => { me?.modes.clear(); for (const m of members.values()) setPref(m, {}); };
   addEventListener("keydown", (e) => {
     if (!me || document.querySelector("dialog[open]")) return;
-    if (e.key === "Escape") { if (menu.m) closeMenu(); else if (solo) alone(); else if (focused) toggleFocus(focused); else if (isFull()) fullscreen(false).then(wake); }
-    if (e.key === "F11") { e.preventDefault(); if (solo) alone(); else fullscreen().then(wake); }
+    if (e.key === "Escape") { if (menu.m) closeMenu(); else if (solo) alone(); else if (focused) toggleFocus(focused); else if (isFull()) fullscreen(false).then(() => wake()); }
+    if (e.key === "F11") { e.preventDefault(); if (solo) alone(); else fullscreen().then(() => wake()); }
   });
   async function fillDevices() {
     const list = await navigator.mediaDevices.enumerateDevices();
@@ -813,5 +837,5 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
 
   // While this account is here from another device too, a share of this one goes by a name of its own.
   const shareName = () => ([...members.values()].some(own) ? me.id : "");
-  return { shareName, doubled, go, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
+  return { shareName, doubled, go, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
 }

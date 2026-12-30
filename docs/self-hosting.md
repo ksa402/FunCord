@@ -8,7 +8,7 @@ Everything here runs under **your** account or on **your** computer. Nothing tou
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ksa402/FunCord)
 
-1. Press it, sign in to Cloudflare (a free account, no payment card) and to GitHub, and continue with everything as it is. Cloudflare makes a copy of this project in your GitHub account and puts it online.
+1. Press it, sign in to Cloudflare (a free account, no payment card) and to GitHub, and continue with everything as it is. Cloudflare makes a copy of this project in your GitHub account and puts it online. Leave **Protect with Cloudflare Access** off, or nobody could reach it. If it says "You must reinstall the Cloudflare GitHub App", remove **Cloudflare Workers and Pages** at [github.com/settings/installations](https://github.com/settings/installations), press the button again and allow it anew.
 2. When it is done it shows an address such as `https://funcord.YOUR-NAME.workers.dev`. **That address is your site**: open it on any device. In the Windows program and the Android app, put it (without `https://`) in the first screen.
 3. Make a server and press **Invite**.
 

@@ -70,24 +70,9 @@ Every viewer chooses, for all screens or just for one:
 
 ### Light on the computer
 
-| While sharing a screen | FunCord | Discord |
-| --- | --- | --- |
-| Memory | **183 MB** | 814 MB |
-| Graphics card, video encoder | **22%** | 64% |
-| Graphics card, 3D | 4.1% | **2.4%** |
-| Processor | 4.3% | **3.3%** |
-
-| Open, not sharing | FunCord |
-| --- | --- |
-| Memory | 148 MB |
-| Graphics card | 0.7% |
-| Processor | 1.6% |
-
-Averages over 25 to 47 seconds on one computer (Core i5-10400F, GeForce RTX 3060), with every process of each program counted. FunCord was sending 2560x1440 at a steady 60 frames a second. Discord was measured as it happened to be running, sharing with its own settings, which were not recorded, so this is an indication and not a laboratory test. Delay was not compared.
-
 <img src="docs/images/light.png" width="720" alt="A task manager: Discord 874.6 MB of memory and 50.2% of the graphics card, FunCord's own process 27.9 MB and 0.7%">
 
-The same computer in a task manager, with Discord sharing and FunCord only open. The FunCord row is its own process; Windows lists the parts that draw its window (WebView2) separately, and the tables above include them.
+Discord while sharing, FunCord while open.
 
 ### The black look
 

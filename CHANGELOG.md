@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.5.1
+
+- **One account on several devices**: a shared screen now shows on all of them at once, in the program, the browser and on Android. Before, the one that came last took the picture away from the others.
+- **Ctrl and the mouse wheel** over a shared screen bring you closer to the spot under the mouse, inside that screen's own box, and back again. It works beside other screens, enlarged and on the full screen.
+- The mouse wheel over any volume turns it, and a double click brings back 100%.
+- The room's buttons come only when the mouse is near their place, and leave 3 seconds after it. The setting for this is gone.
+- On the full screen the buttons at the top, which hide the rooms and the people, are there too.
+- The buttons that bring back a closed screen are always in the same place, just over the room's buttons.
+
 ## 3.5.0
 
 FunCord on phones and in the browser.

@@ -14,7 +14,7 @@
 
 </div>
 
-1. اضغط الزر، وسجّل دخولك في Cloudflare (حساب مجاني بدون بطاقة) وفي GitHub، وكمّل بدون ما تغيّر شيء. ‏Cloudflare يسوي نسخة من المشروع في حسابك وينشرها.
+1. اضغط الزر، وسجّل دخولك في Cloudflare (حساب مجاني بدون بطاقة) وفي GitHub، وكمّل بدون ما تغيّر شيء. ‏Cloudflare يسوي نسخة من المشروع في حسابك وينشرها. اترك **Protect with Cloudflare Access** مطفي، وإلا ما يقدر أحد يدخل. وإذا طلع لك "You must reinstall the Cloudflare GitHub App"، احذف **Cloudflare Workers and Pages** من [github.com/settings/installations](https://github.com/settings/installations)، واضغط الزر من جديد ووافق عليه مرة ثانية.
 2. في النهاية يعطيك عنوان مثل `https://funcord.YOUR-NAME.workers.dev`. **هذا العنوان هو موقعك**، افتحه من أي جهاز. وفي برنامج ويندوز وتطبيق أندرويد حطه (بدون `https://`) في أول شاشة.
 3. أنشئ سيرفر واضغط **ادعُ أصحابك**.
 

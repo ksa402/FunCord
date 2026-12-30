@@ -1005,6 +1005,14 @@ fn tile_volume(app: State<App>, id: u32, value: u32) {
     }
 }
 
+/// Closer to one part of a picture: `z` times larger, from this left and top edge (0 to 1).
+#[tauri::command]
+fn tile_zoom(app: State<App>, id: u32, z: f32, x: f32, y: f32) {
+    if let Some(t) = app.room.lock().unwrap().as_ref().and_then(|r| r.tiles.get(&id)) {
+        t.surface.zoom(z, x, y);
+    }
+}
+
 /// Where every picture belongs, in physical pixels; those not listed are hidden. Through `holes` the page shows.
 #[tauri::command]
 fn tile_layout(app: State<App>, places: Vec<(u32, Place)>, holes: Vec<Place>, quiet: bool) {
@@ -1276,7 +1284,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             state, set_profile, room_face, face, account_key, account_use, set_lang, window_do, set_server, set_theme, new_code, forget_friend, remember_friend, list_sources, host_start, host_stop, host_status, host_kick, view_start,
             view_stop, view_status, set_volume, video_layout, fullscreen, clipboard, new_room_code, line_ping, room_card, room_remove, room_unban, room_admin, room_mute, room_name, camera_took, room_go, room_arrange, server_face, set_speaker, room_rename, watch_rooms,
-            room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
+            room_enter, room_leave, room_say, room_save, room_forget, tile_open, own_tile, tile_close, tile_volume, tile_zoom, tile_layout, tile_status, tile_mode, view_mode, bridge_open, bridge_close,
             invite, open_guide, update::update_news, update::update_now, update::update_later, report, came_back, google_ready, google_in, google_stop, google_out, people_ask, people_now
         ])
         .run(tauri::generate_context!())

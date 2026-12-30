@@ -183,20 +183,25 @@ class Tile {
     this.id = id; const v = this.video = document.createElement("video"); v.playsInline = v.muted = v.autoplay = true; v.hidden = true; v.disablePictureInPicture = true; (id ? layer : document.getElementById("watch")).append(v);
     v.onresize = () => v.videoWidth && ui("video-shape", [id, v.videoWidth, v.videoHeight]);
     // A finger has no hover: the first touch shows the picture's buttons, the next one enlarges it, holding opens the options.
-    let last = 0, held, tap = 0; const menu = (e) => { const r = v.getBoundingClientRect(); ui("video-menu", [id, (e.clientX - r.left) * devicePixelRatio, (e.clientY - r.top) * devicePixelRatio]); };
-    v.onpointermove = (e) => { if (e.pointerType !== "touch" && (e.movementX || e.movementY)) ui("video-mouse", id); if (e.pointerType === "touch" && Math.hypot(e.movementX, e.movementY) > 6) clearTimeout(held); };
+    let last = 0, held, tap = 0; const at = (e) => { const r = layer.getBoundingClientRect(), b = this.box || [0, 0]; return [(e.clientX - r.left - b[0]) * devicePixelRatio, (e.clientY - r.top - b[1]) * devicePixelRatio]; }, menu = (e) => { ui("video-menu", [id, ...at(e)]); };
+    v.onpointermove = (e) => { if (e.pointerType !== "touch" && (e.movementX || e.movementY)) ui("video-mouse", [id, ...at(e)]); if (e.pointerType === "touch" && Math.hypot(e.movementX, e.movementY) > 6) clearTimeout(held); };
     v.onpointerdown = (e) => { if (e.pointerType === "touch") held = setTimeout(() => { held = 0; menu(e); }, 500); };
     v.addEventListener("touchend", (e) => e.preventDefault()); // else the browser adds a mouse press, which would close what was just opened
     v.onpointercancel = () => clearTimeout(held);
     v.onpointerup = (e) => {
-      if (e.pointerType !== "touch") return; if (!held) return; clearTimeout(held); if (!document.getElementById("menu").hidden) return ui("video-click", id); const now = Date.now(); ui("video-mouse", id);
+      if (e.pointerType !== "touch") return; if (!held) return; clearTimeout(held); if (!document.getElementById("menu").hidden) return ui("video-click", id); const now = Date.now(); ui("video-mouse", [id]);
       if (now - tap < 300) { tap = 0; clearTimeout(this.single); return ui("video-dblclick", id); }
       const awake = now - last < 3000; last = tap = now; if (awake || document.body.classList.contains("solo")) this.single = setTimeout(() => ui("video-click", id), 300);
     };
     v.onclick = (e) => { if (e.pointerType !== "touch") ui("video-click", id); }; v.ondblclick = () => { if (Date.now() - last > 1000) ui("video-dblclick", id); };
     v.oncontextmenu = (e) => { e.preventDefault(); if (e.pointerType !== "touch") menu(e); };
   }
-  place(p) { const v = this.video; v.hidden = !p; if (p) Object.assign(v.style, { left: p[0] + "px", top: p[1] + "px", width: p[2] + "px", height: p[3] + "px", borderRadius: p[4] + "px" }); }
+  place(p) {
+    const v = this.video; v.hidden = !p; if (!p) return; this.box = p; const { z, x, y } = this.part || { z: 1, x: 0, y: 0 };
+    // Closer: the picture grows, and only the part inside its box is left of it.
+    Object.assign(v.style, { left: p[0] + "px", top: p[1] + "px", width: p[2] + "px", height: p[3] + "px", borderRadius: z > 1 ? 0 : p[4] + "px", transformOrigin: "0 0", transform: z > 1 ? `scale(${z}) translate(${-x * 100}%,${-y * 100}%)` : "", clipPath: z > 1 ? `inset(${y * 100}% ${(1 - x - 1 / z) * 100}% ${(1 - y - 1 / z) * 100}% ${x * 100}% round ${p[4] / z}px)` : "" });
+  }
+  zoom(part) { this.part = part; if (this.box && !this.video.hidden) this.place(this.box); }
   show(stream) { if (this.video.srcObject !== stream) { this.video.srcObject = stream; if (stream) this.video.play().catch(() => {}); } }
   close() { this.viewer?.stop(); this.video.srcObject = null; this.video.remove(); }
 }
@@ -250,7 +255,7 @@ const commands = {
   host_start: hostStart, host_stop() { host?.stop(); host = null; }, host_status: () => host?.status() || null, host_kick: ({ id }) => host?.kick(id),
   async view_start({ code, fast }) {
     if (!secure.isCode(code)) throw "code"; code = secure.format(code); if (code === secure.on(s.code, s.server)) throw "own"; commands.view_stop();
-    direct = new Tile(0); direct.viewer = new Viewer({ server: secure.server(code), code, name: s.name || "صاحبك", device: s.device, volume: 100, fast, speaker, ui, show: (x) => direct?.show(x) }); awake(true);
+    direct = new Tile(0); direct.viewer = new Viewer({ server: secure.server(code), code, name: s.name || "صاحبك", device: s.device, computer: s.computer, volume: 100, fast, speaker, ui, show: (x) => direct?.show(x) }); awake(true);
   },
   view_stop() { direct?.close(); direct = null; if (!inside) awake(false); }, view_mode: ({ fast }) => direct?.viewer.mode(fast), view_status: () => direct?.viewer.status() || null, set_volume: ({ value }) => direct?.viewer.volume(value),
   video_layout({ visible, bar }) { const r = document.getElementById("watch").getBoundingClientRect(); direct?.place(visible ? [0, 0, r.width, r.height - bar / devicePixelRatio, 0] : null); },
@@ -273,9 +278,9 @@ const commands = {
   tile_open({ id, code, volume, fast }) {
     if (!secure.isCode(code)) throw "code"; if (!inside) throw "no room"; const t = new Tile(id); inside.tiles.set(id, t);
     // Members share on the server where the room itself meets, whatever their message says.
-    t.viewer = new Viewer({ server: secure.server(inside.code), code, name: s.name || "صاحبك", device: s.device, volume, fast, speaker, ui: (e, v) => ui("tile", { id, e, v }), show: (x) => t.show(x) });
+    t.viewer = new Viewer({ server: secure.server(inside.code), code, name: s.name || "صاحبك", device: s.device, computer: s.computer, volume, fast, speaker, ui: (e, v) => ui("tile", { id, e, v }), show: (x) => t.show(x) });
   },
-  tile_close({ id }) { tileOf(id)?.close(); inside?.tiles.delete(id); }, tile_volume: ({ id, value }) => tileOf(id)?.viewer?.volume(value), tile_mode: ({ id, fast }) => tileOf(id)?.viewer?.mode(fast),
+  tile_close({ id }) { tileOf(id)?.close(); inside?.tiles.delete(id); }, tile_zoom: ({ id, ...part }) => tileOf(id)?.zoom(part), tile_volume: ({ id, value }) => tileOf(id)?.viewer?.volume(value), tile_mode: ({ id, fast }) => tileOf(id)?.viewer?.mode(fast),
   tile_layout: ({ places, quiet }) => show(places, quiet), tile_status: () => Object.fromEntries([...(inside?.tiles || [])].filter(([, t]) => t.viewer).map(([id, t]) => [id, t.viewer.status()])),
   bridge_open: async () => { throw "a browser has no way round"; },
   async set_speaker({ name }) { const d = name && (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audiooutput" && d.label === name); speaker = d ? d.deviceId : ""; for (const v of viewers()) v.speaker(speaker); },

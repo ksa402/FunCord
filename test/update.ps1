@@ -37,7 +37,7 @@ Start-Process $setup -ArgumentList '/S' -Wait
 if ((Get-Item $exe.FullName).VersionInfo.ProductVersion -notlike '3.2.9*') { throw 'the older copy did not come back' }
 $given = $kept | ConvertFrom-Json; if ($given.tried -ne $want) { throw 'it does not remember what it tried' } # so it only offers this one
 Remove-Item $log -ErrorAction SilentlyContinue; $p = Start-Process $exe.FullName -PassThru
-for ($i = 0; $i -lt 60 -and -not (Select-String 'in place when the program is closed' $log -Quiet -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
+for ($i = 0; $i -lt 60 -and -not ((Test-Path $log) -and (Select-String 'in place when the program is closed' $log -Quiet)); $i++) { Start-Sleep 2 }
 $p.CloseMainWindow() | Out-Null; $p.WaitForExit(15000) | Out-Null
 for ($i = 0; $i -lt 40 -and (Get-Item $exe.FullName -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -notlike "$want*"; $i++) { Start-Sleep 2 }
 Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 12

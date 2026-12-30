@@ -55,7 +55,7 @@ ul { list-style:none; margin:0; padding:0; }
 [dir=rtl] #windowButtons { order:-1; margin-inline-start:-6px; }
 body:not([data-view=room]) :is(#roomCopy,#manageButton,#shareInfo) { display:none; }
 [data-view=hello] :is(#frame,#sideButton,#roomName),[data-view=watch] :is(#side,#sideButton) { display:none; }
-.full #titleBar { display:none; }
+.full:not([data-view=room]) #titleBar,:is(.solo,.quietBars) #titleBar,.full #windowButtons { display:none; }
 
 #frame { flex:1; min-height:0; display:flex; }
 #side { flex:none; width:322px; display:flex; overflow:hidden; transition:width var(--calm) var(--out),opacity var(--quick); } #pane { flex:none; width:260px; display:flex; flex-direction:column; min-height:0; padding:0 10px 10px 8px; } [dir=rtl] #pane { padding:0 8px 10px 10px; }
@@ -117,6 +117,7 @@ video.blank { opacity:0; } .person .box::before { content:""; position:absolute;
 .person .dots { position:absolute; top:6px; right:6px; width:28px; min-height:26px; background:var(--main); opacity:0; } .person:hover .dots,.person .dots:focus-visible { opacity:1; }
 .noPictures #people { flex:1; min-height:0; flex-wrap:wrap; align-content:center; gap:16px; padding:20px; overflow:auto; } .noPictures .person { --s:calc(var(--w)*.3); } .noPictures .who { font-size:15px; padding-top:8px; } .noPictures .box { border-radius:20px; } .noPictures .ping { top:12px; left:12px; padding:0 9px; line-height:26px; font-size:12.5px; border-radius:9px; } .noPictures .person .dots { top:12px; right:12px; width:32px; border-radius:9px; }
 .noPeople:not(.noPictures) #people,.noPictures :is(#peopleButton,#peopleToggle),body:not([data-view=room]) #peopleToggle { display:none; }
+.noPictures #closed { order:1; } .noPictures #dock { order:2; } /* always below, just over the buttons */
 #closed { flex:none; display:flex; flex-wrap:wrap; justify-content:center; gap:8px; padding:0 10px 10px; background:var(--main); z-index:2; } #closed button { min-height:32px; font-size:13.5px; }
 #dock { flex:none; align-self:center; display:flex; align-items:center; gap:4px; margin:0 10px 12px; padding:6px; background:var(--base); border-radius:20px; } [data-theme=black] #dock { background:#0b0c0e; box-shadow:inset 0 0 0 1px var(--line); }
 #dock button { flex-direction:column; gap:3px; min-width:84px; min-height:54px; padding:0 8px; font-size:12px; border-radius:15px; background:none; color:var(--muted); } #dock button:hover { background:var(--raise2); color:var(--text); } #dock .i { width:22px; height:22px; } #dock button span { white-space:nowrap; } #dock > i { width:1px; height:28px; margin:0 4px; background:var(--line); }

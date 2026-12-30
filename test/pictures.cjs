@@ -39,7 +39,7 @@ exports.pictures = async ({ open, js, until, click, mouse, wait, cmd, inside }) 
   const people = (on) => js(`document.body.classList.contains('noPeople')===${!on}||document.getElementById('peopleToggle').click()`), lone = (n) => js(`engineSays('video-click',${n})`);
   for (const theme of ["dark", "black"]) { await start(theme); await join(); await mouse(800, 250); await shot("room-" + theme); }
   // One person's screen, large, with its two ways of watching
-  await lone(1); await wait(500); await js("engineSays('video-mouse',1);engineSays('video-menu',[1,900,150])"); await until("!!document.querySelector('#menu .modes')"); await shot("share-less-delay", [322, 50, 958, 500]); await click("#menu .modes button:last-child"); await js("document.querySelector('#menu .modes')||engineSays('video-menu',[1,900,150])"); await until("!!document.querySelector('#menu .modes')"); await shot("share-higher-quality", [322, 50, 958, 500]);
+  await lone(1); await wait(500); await js("engineSays('video-mouse',[1]);engineSays('video-menu',[1,900,150])"); await until("!!document.querySelector('#menu .modes')"); await shot("share-less-delay", [322, 50, 958, 500]); await click("#menu .modes button:last-child"); await js("document.querySelector('#menu .modes')||engineSays('video-menu',[1,900,150])"); await until("!!document.querySelector('#menu .modes')"); await shot("share-higher-quality", [322, 50, 958, 500]);
   await start("dark"); await join(); await shot("servers", [0, 0, 322, 480]);
   await click("#micMore"); await until("!!document.getElementById('micLevel')"); await wait(600); await shot("sound", [470, 60, 660, 610]);
   await click("#micMore"); await click("[data-side=mates]"); await mouse(900, 300); await shot("friends", [0, 0, 322, 480]);

@@ -191,7 +191,7 @@ impl Link {
 
 async fn watch(o: Options, ui: Ui, video: Sender<Video>, mut key_rx: UnboundedReceiver<()>, stats: Arc<Stats>, mut stop: UnboundedReceiver<()>) {
     let room = Room::derive(&o.code);
-    let proof = room.device_proof(&o.device);
+    let proof = room.viewer_proof(&o.device);
     let mut signal = Signal::connect(format!("{}/room/{}/viewer", o.signal_url, room.id), "shoof1".into());
     ui("view-state", json!("connecting"));
     let mut id = String::new();

@@ -9,7 +9,8 @@ for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => sound && a
 export class Viewer {
   constructor({ volume, speaker, ...o }) { Object.assign(this, o); this.level = volume; this.speakerId = speaker; this.now = {}; this.start(); }
   async start() {
-    const room = this.room = await secure.share(this.code); if (this.over) return; this.proof = await room.proof(this.device); this.ui("view-state", "connecting");
+    const room = this.room = await secure.share(this.code); if (this.over) return; this.proof = await room.proof(this.device + this.computer); // each device its own: a host keeps one connection for each proof
+    this.ui("view-state", "connecting");
     this.signal = new Signal(() => `${this.server}/room/${room.id}/viewer`, ["shoof1"], (m) => this.heard(m)); this.timer = setInterval(() => this.look().catch(() => {}), 1000);
   }
   // In the order it was said: sealing takes longer for some words than for others.

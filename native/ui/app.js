@@ -39,7 +39,7 @@ let full = false;
 async function fullscreen(on = null) { full = await invoke("fullscreen", { on }); document.body.classList.toggle("full", full); return full; }
 const largeIcon = async () => { const max = await invoke("window_do", { what: "" }); $("winLarge").replaceChildren(icon(max ? "winBack" : "winLarge")); };
 for (const [id, what] of [["winSmall", "small"], ["winLarge", "large"], ["winClose", "close"]]) $(id).onclick = () => invoke("window_do", { what });
-$("titleBar").onmousedown = (e) => { if (e.button || e.target.closest("button")) return; e.preventDefault(); invoke("window_do", { what: e.detail === 2 ? "large" : "drag" }); };
+$("titleBar").onmousedown = (e) => { if (e.button || full || e.target.closest("button")) return; e.preventDefault(); invoke("window_do", { what: e.detail === 2 ? "large" : "drag" }); };
 addEventListener("resize", largeIcon); largeIcon();
 
 async function renderHome() {
@@ -113,7 +113,6 @@ choice("themeChoice", [["dark", "dark", "#16171b", "#1f2126"], ["black", "black"
   (o) => { const i = document.createElement("i"); i.style.setProperty("--a", o[2]); i.style.setProperty("--b", o[3]); return [i, T(o[1])]; });
 choice("modeChoice", [["fast", "sFast", "sFastText"], ["sharp", "sSharp", "sSharpText"]], () => stored("watchMode") || "fast", (v) => { stored("watchMode", v); once = null; room.modeChanged(); showMode(); }, (o) => [el("b", T(o[1])), el("small", T(o[2]))]);
 choice("pingChoice", [["", "pAll"], ["mine", "pMine"], ["none", "pNone"]], () => stored("ping"), (v) => { stored("ping", v); room.pingChanged(); });
-choice("dockChoice", [["", "dAuto"], ["always", "dAlways"]], () => stored("dock"), (v) => { stored("dock", v); room.floating(); });
 function openSettings(tab) {
   for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab;
   if (tab === "voice") room.devices(); if (!$("settings").open) $("settings").showModal();
@@ -250,6 +249,15 @@ async function stopWatch(message, to = "home") {
 let once = null; const fast = () => once ?? stored("watchMode") !== "sharp", showMode = () => { $("watchMode").textContent = T(fast() ? "fast" : "sharp"); };
 $("watchMode").onclick = () => { once = !fast(); showMode(); invoke("view_mode", { fast: once }); };
 $("leave").onclick = () => stopWatch();
+// The wheel over anything that sets how loud something is turns it; two presses bring back the usual 100%.
+const loudness = (e) => (e.target.closest?.("button") ? null : e.target.closest?.(".level,.volume")?.querySelector("input[type=range]"));
+const turnTo = (s, v) => { const old = s.value; s.value = v; if (s.value !== old) s.dispatchEvent(new Event("input", { bubbles: true })); }; let turned = 0;
+addEventListener("wheel", (e) => {
+  const s = !e.ctrlKey && loudness(e); if (!s) return; e.preventDefault(); const d = e.deltaMode ? e.deltaY * 33 : e.deltaY;
+  if (Math.sign(d) !== Math.sign(turned)) turned = 0; turned += d; if (Math.abs(turned) < 50) return; // a touchpad speaks in small pieces
+  turned = 0; turnTo(s, +s.value + (d < 0 ? 5 : -5));
+}, { passive: false });
+addEventListener("dblclick", (e) => { const s = loudness(e); if (s) turnTo(s, 100); });
 $("volume").oninput = () => invoke("set_volume", { value: +$("volume").value });
 const toggleFull = () => fullscreen().then(layout);
 $("full").onclick = toggleFull; $("watch").onmousemove = (e) => { if (e.moved) wake(); };
@@ -332,7 +340,8 @@ const events = {
     await invoke("remember_friend", { code: watching, name }); settings = await invoke("state");
   },
   "view-fatal": (c) => stopWatch(T(c === 4010 ? "gotRemoved" : c === 4008 ? "viewersFull" : "noConnection")),
-  "video-mouse": (key) => (key ? room.moved(key) : wake()),
+  "video-mouse": (v) => (v[0] ? room.moved(v) : wake()),
+  "video-zoom": (v) => { if (v[0]) room.zoomed(v); },
   "video-menu": (v) => { if (v[0]) room.menuOn(v); },
   "video-dblclick": (key) => { if (key) room.doubled(key); else if (!room.inside()) toggleFull(); },
 };
