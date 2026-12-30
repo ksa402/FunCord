@@ -56,7 +56,7 @@ export class Signal {
   open() {
     this.pause = 0; const ws = this.ws = new WebSocket(this.url(), this.protocols); let alive = true, beat; const slow = setTimeout(() => ws.close(), 8000); this.waiting ||= [];
     const later = () => { clearInterval(beat); clearTimeout(slow); if (this.ws !== ws || this.over) return; this.ws = null; this.waiting = []; this.pause = setTimeout(() => this.open(), this.delay); this.delay = Math.min(this.delay * 2, 15_000); };
-    ws.onopen = () => { clearTimeout(slow); for (const t of this.waiting.splice(0)) ws.send(t); beat = setInterval(() => { if (!alive) { ws.close(); return later(); } alive = false; ws.send("ping"); }, 25_000); };
+    ws.onopen = () => { clearTimeout(slow); for (const t of this.waiting.splice(0)) ws.send(t); beat = setInterval(() => { if (!alive) { ws.close(); return later(); } alive = false; if (ws.readyState === 1) ws.send("ping"); }, 25_000); };
     ws.onmessage = ({ data }) => { alive = true; this.delay = 300; if (data === "pong") { this.timed?.(); return; } if (this.over) return; let m; try { m = JSON.parse(data); } catch { return; } this.line = this.line.then(() => this.over || this.heard(m)).catch((e) => console.warn("message", e)); };
     ws.onclose = ({ code }) => { if ([4001, 4003, 4008, 4010].includes(code) && !this.over && this.ws === ws) { clearInterval(beat); clearTimeout(slow); const { heard } = this; this.line = this.line.then(() => { if (!this.over) { this.stop(); heard({ t: "fatal", code }); } }); } else later(); };
   }
