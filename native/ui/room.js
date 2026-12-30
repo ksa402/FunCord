@@ -24,9 +24,9 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     Object.assign(m.prefs, change); if (m.who) stored("p:" + m.who, JSON.stringify(m.prefs));
     heardAt(m); if (menu.m === m) renderMenu();
   }
-  // One account may be in a room from several devices. One does not hear oneself from the other one.
+  // One account may be in a room from several devices. They hear each other like anybody else.
   const own = (m) => m !== me && !!m.who && m.who === me?.who;
-  const quiet = (m) => m.prefs.mute || silenced(m) || own(m);
+  const quiet = (m) => m.prefs.mute || silenced(m);
   const sameAs = (m) => (m.who || m.pid ? [me, ...members.values()].filter((o) => (m.who && o?.who === m.who) || (m.pid && o?.pid === m.pid)).length : 0);
   const KINDS = { pc: "computer", web: "globe", phone: "phone" }, kindOf = () => (document.body.classList.contains("app") || (document.body.classList.contains("web") && matchMedia("(pointer: coarse)").matches) ? "phone" : document.body.classList.contains("web") ? "web" : "pc");
   const where = (kind) => { const i = make("span", { className: "where", title: T("from_" + kind) }, icon(KINDS[kind])); i.setAttribute("aria-label", T("from_" + kind)); return i; };
@@ -785,7 +785,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   setInterval(() => { const bars = $("micLevel"); if (!bars || $("menu").hidden) return; const a = me?.meter; let v = 0; if (a) { const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); v = Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length); } const n = me?.mic && v > 0 ? Math.max(0, Math.min(22, Math.round((20 * Math.log10(v) + 55) / 2))) : 0; [...bars.children].forEach((b, i) => b.classList.toggle("on", i < n)); }, 60);
   addEventListener("mousedown", (e) => { if (menu.m && !holding.on && !$("menu").contains(e.target) && !e.target.closest(".dots,.chev")) closeMenu(); });
 
+  // A phone stops a page's sound for a call or for another app, and does not always start it again by itself.
+  const awake = () => { if (sound && !["running", "closed"].includes(sound.state)) sound.resume().catch(() => {}); };
+  for (const e of ["pointerup", "keydown", "focus"]) addEventListener(e, awake, true); document.addEventListener("visibilitychange", awake);
   async function tick() {
+    awake();
     if (!me) return;
     for (const m of [...members.values()]) watchdog(m);
     const all = await invoke("tile_status"), now = performance.now();
