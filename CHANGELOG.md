@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.7.1
+
+- **Every one of your own devices in a room hears and speaks.** Two devices signed in to one account are no longer silenced to each other, and a sound a phone had stopped comes back by itself.
+- **The rooms and the people stay in view.** The bar of servers and rooms, and the row of people, no longer leave on their own — only by their own buttons, or by two switches in the settings, both off, that fold them away while you watch a shared screen.
+- **Short sounds for what happens in a room:** someone joining or leaving, a microphone, a shared screen, a camera, a message, and the people watching your own screen. All on by default; the settings turn them all off or on at once, or silence any single one.
+- Shorter wording under "Take private messages", no longer over its switch.
+
+The sounds play from files placed in the program; the download here ships without them.
+
 ## 3.7.0
 
 - **Members.** Every server lists everybody who joined it: in a room, with the program open, or away. An admin can take somebody off the list.

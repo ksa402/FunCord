@@ -47,3 +47,6 @@ android/build/
 android/app/build/
 android/local.properties
 *.jks
+
+# Event sounds: the owner adds these locally; they ship in the owner's and friends' builds, never the public repo
+native/ui/sounds/

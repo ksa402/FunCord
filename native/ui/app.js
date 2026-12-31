@@ -5,6 +5,7 @@ import { rooms } from "./room.js";
 import { mates } from "./mates.js";
 import { folk } from "./folk.js";
 import { calls } from "./calls.js";
+import { sounds } from "./sounds.js";
 import { COLOUR_NAMES, LOWEST, wanted } from "./voice.js";
 const { invoke } = window.__TAURI__.core;
 // Start and stop must reach the engine in the order they were asked for.
@@ -147,10 +148,11 @@ $("settings").addEventListener("close", () => voiceOpen(false));
 // ---- Private calls and messages ----
 function privatePane() { $("callsOn").checked = !stored("noCalls"); $("ringBusy").checked = stored("ringBusy") === "on"; $("lettersOn").checked = !friends.quiet(); $("lettersRow").hidden = !settings.signed; }
 $("callsOn").onchange = () => stored("noCalls", $("callsOn").checked ? "" : "1"); $("ringBusy").onchange = () => stored("ringBusy", $("ringBusy").checked ? "on" : "");
+for (const [id, key] of [["autoSide", "auto-side"], ["autoPeople", "auto-people"]]) { $(id).checked = stored(key) === "on"; $(id).onchange = () => { stored(key, $(id).checked ? "on" : ""); room.autoChanged(); }; }
 $("lettersOn").onchange = async () => { const on = $("lettersOn").checked, r = await invoke("mate_quiet", { on: !on }).catch(() => null); if (!r?.ok) { $("lettersOn").checked = !on; toast(T("signSilent")); } };
 function openSettings(tab) {
   for (const b of all("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab)); for (const p of all("#panes > div")) p.hidden = p.dataset.pane !== tab; if (tab === "battery") battery();
-  voiceOpen(tab === "voice"); if (tab === "profile") privatePane(); if (!$("settings").open) $("settings").showModal();
+  voiceOpen(tab === "voice"); if (tab === "profile") privatePane(); if (tab === "sounds") snd.draw(); if (!$("settings").open) $("settings").showModal();
 }
 // What may end a call on a phone while another app is open: Android's battery saver, and the maker's own.
 const MAKERS = [["batHuawei", /huawei|honor/], ["batXiaomi", /xiaomi|redmi|poco/], ["batSamsung", /samsung/], ["batOppo", /oppo|realme|oneplus/], ["batVivo", /vivo|iqoo/]];
@@ -323,7 +325,8 @@ addEventListener("keydown", (e) => {
 });
 
 // ---- Rooms ----
-const room = rooms({ invoke, engine, $, toast, show, format, home: renderHome, settings: () => settings, pick, fullscreen, isFull: () => full, sure });
+const snd = sounds({ $, stored });
+const room = rooms({ invoke, engine, $, toast, show, format, home: renderHome, settings: () => settings, pick, fullscreen, isFull: () => full, sure, sounds: snd });
 room.onVoice(() => openSettings("voice")); showMode();
 $("newRoom").onsubmit = async (e) => { e.preventDefault(); const name = $("newRoomName").value.trim() || T("roomNamePh"); $("newRoomName").value = ""; $("makeBox").close(); room.go(await invoke("new_room_code"), name); };
 $("joinRoom").onsubmit = (e) => { e.preventDefault(); const code = $("joinCode").value; $("joinCode").value = ""; $("codeBox").close(); room.visit(code); };

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun file(path: String): WebResourceResponse? {
-        val kind = mapOf("html" to "text/html", "js" to "text/javascript", "wasm" to "application/wasm", "css" to "text/css", "png" to "image/png", "woff2" to "font/woff2", "txt" to "text/plain", "webmanifest" to "application/manifest+json")[path.substringAfterLast('.')] ?: return null
+        val kind = mapOf("html" to "text/html", "js" to "text/javascript", "wasm" to "application/wasm", "css" to "text/css", "png" to "image/png", "woff2" to "font/woff2", "txt" to "text/plain", "mp3" to "audio/mpeg", "webmanifest" to "application/manifest+json")[path.substringAfterLast('.')] ?: return null
         return try { WebResourceResponse(kind, "utf-8", assets.open("page/$path")) } catch (_: Exception) { null }
     }
 

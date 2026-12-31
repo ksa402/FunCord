@@ -7,13 +7,14 @@ import { avatar, dress, remember, small } from "./faces.js";
 import { chats } from "./chat.js";
 import { line as voiceLine, wanted } from "./voice.js";
 import { held as holding, onHold } from "./touch.js";
-export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure }) {
+export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure, sounds: snd }) {
   const STUN = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   const SHARE = { connecting: "sConnecting", waiting: "sWaiting", asking: "sAsking", reconnecting: "sReconnecting", blocked: "sBlocked" };
   const menu = { m: null, share: false, x: 0, y: 0 };
   let me = null; // { id, who, code, name, face, mic, cam, sharing }
   const members = new Map(), tiles = new Map();
   let focused = null, numbers = 0, timer = null, sound = null, mic = null, cam = null, idle = null, statsOld = {};
+  let enteredAt = 0, autoMic = false, shareStart = 0, lastViewers = null; const snap = new Map(); // for the event sounds: a picture of each person, to notice what changes
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const stored = (key, value) => value === undefined ? localStorage.getItem(key) || "" : localStorage.setItem(key, value);
 
@@ -24,9 +25,9 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     Object.assign(m.prefs, change); if (m.who) stored("p:" + m.who, JSON.stringify(m.prefs));
     heardAt(m); if (menu.m === m) renderMenu();
   }
-  // One account may be in a room from several devices. One does not hear oneself from the other one.
+  // One account may be in a room from several devices. They hear each other like anybody else.
   const own = (m) => m !== me && !!m.who && m.who === me?.who;
-  const quiet = (m) => m.prefs.mute || silenced(m) || own(m);
+  const quiet = (m) => m.prefs.mute || silenced(m);
   const sameAs = (m) => (m.who || m.pid ? [me, ...members.values()].filter((o) => (m.who && o?.who === m.who) || (m.pid && o?.pid === m.pid)).length : 0);
   const KINDS = { pc: "computer", web: "globe", phone: "phone" }, kindOf = () => (document.body.classList.contains("app") || (document.body.classList.contains("web") && matchMedia("(pointer: coarse)").matches) ? "phone" : document.body.classList.contains("web") ? "web" : "pc");
   const where = (kind) => { const i = make("span", { className: "where", title: T("from_" + kind) }, icon(KINDS[kind])); i.setAttribute("aria-label", T("from_" + kind)); return i; };
@@ -103,7 +104,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Places for text alone. A server from before 3.6 has none.
   const chatsOf = (code) => { const live = outside.get(code)?.chats; if (live) return live; try { return JSON.parse(stored("chats:" + code)) || []; } catch { return []; } }, chatName = (r) => r?.name || T("mainChat");
   let onPeople = () => {}, folk = { deeds: () => [], profile() {}, members() {} }, mate = () => null;
-  const chat = chats({ invoke, $, toast, who: (p) => folk.profile(p), deeds: (p) => folk.deeds(p), menu: (...a) => actions(...a), sure, mayManage: (code) => mayArrange(code), changed: () => { renderRooms(); onPeople(true); if (me) layout(); },
+  const chat = chats({ invoke, $, toast, sounds: snd, who: (p) => folk.profile(p), deeds: (p) => folk.deeds(p), menu: (...a) => actions(...a), sure, mayManage: (code) => mayArrange(code), changed: () => { renderRooms(); onPeople(true); if (me) layout(); },
     titleOf: (code, at) => { if (code[0] === "@") return { name: called(mate(code.slice(1))?.name), mate: true }; const c = chatsOf(code).find((r) => r.id === at); return c ? { name: chatName(c) } : { name: placeName(placesOf(code).find((r) => r.id === at)), room: true }; } });
   const talk = (code, at) => (chat.is(code, at) ? chat.hide() : chat.show(code, at)), overlay = matchMedia("(max-width:1080px)"); // where there is no room beside the pictures, the chat lies over them
   $("chatToggle").onclick = () => me && talk(me.code, me.at || placesOf(me.code)[0].id); overlay.onchange = () => { if (me) layout(); };
@@ -294,18 +295,20 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     $("manageButton").hidden = true;
     show("room"); renderBar(); syncTiles(); showCard();
     timer = setInterval(tick, 1000); navigator.mediaDevices?.enumerateDevices().catch(() => {}); // the first look at the devices is slow: done now, not when the camera is pressed
-    if (stored("micOn") !== "off") $("micButton").onclick();
+    enteredAt = performance.now(); snap.clear(); shareStart = 0; lastViewers = null;
+    autoMic = stored("micOn") !== "off"; if (autoMic) $("micButton").onclick();
   }
   async function roomName(name) { me.room = name; titled(); if (me.call) return; await invoke("room_save", { code: me.code, name }); await home(); if (me) renderMembers(); }
   async function leave(message) {
     if (!me) return;
+    snd?.play("out"); snap.clear();
     // Nothing is kept of a call between two.
     if (me.call) for (const k of ["call", ...["named:", "at:", "rooms:", "chats:", "icon:"].map((k) => k + me.code)]) localStorage.removeItem(k); else chosen = me.code; document.body.classList.remove("calling"); me.card?.el.remove(); for (const d of document.querySelectorAll("#manage[open],#sure[open],#picker[open]")) d.close();
     me = null; clearInterval(timer); clearTimeout(idle); clearTimeout(barsIdle); idle = 0; near = false; closeMenu();
     for (const m of [...members.values()]) forget(m);
     for (const t of [mic, cam]) t?.stop(); mic = cam = boost = null;
     for (const t of tiles.values()) t.el.remove(); tiles.clear(); placed = ""; send({ places: [], holes: [], quiet: false });
-    sound?.close(); sound = null; solo = false; document.body.classList.remove("quietBars", "solo", "float", "dockAway");
+    sound?.close(); sound = null; solo = false; document.body.classList.remove(...AWAY, "solo", "float", "dockAway");
     if (isFull()) await fullscreen(false);
     if (message) toast(message); if (chat.at() && placesOf(chat.at().code).some((r) => r.id === chat.at().at)) chat.hide(); // a room's own chat goes with the room
     show("home"); renderRooms(); await engine("room_leave"); home();
@@ -336,7 +339,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (t === "full") return toast(T("roomFull"));
     if (t === "fatal") return leave(T(code === 4008 ? "roomFull" : "elsewhere"));
     if (t === "welcome") {
-      if (more.moved) { focused = null; for (const m of [...members.values()]) forget(m); } // another room: nobody from the last one
+      if (more.moved) { focused = null; for (const m of [...members.values()]) forget(m); snd?.play("moved"); enteredAt = performance.now(); snap.clear(); } // another room: nobody from the last one
       me.at = more.at || "main"; stored("at:" + me.code, me.at);
       for (const m of members.values()) if (!ids.includes(m.id)) m.leaving ||= Date.now();
       ids.forEach(meet); for (const p of more.people || []) members.get(p.id).pid = p.pid;
@@ -473,9 +476,12 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function changed() { tellAll(); showCard(); renderBar(); syncTiles(); renderMembers(); }
   $("micButton").onclick = async () => {
     if (!me.mic && silenced(me)) return toast(T("silencedYou"));
+    const auto = autoMic; autoMic = false;
     me.mic = !me.mic; if (me.mic && me.deaf) { me.deaf = me.micWas = false; loudness(); } // who speaks also hears
+    const wanted = me.mic;
     if (mic) mic.enabled = me.mic;
     else if (me.mic) { $("micButton").disabled = true; try { await openMic(); } catch (e) { if (me) me.mic = false; trouble(e, "aMic"); } $("micButton").disabled = false; }
+    if (me && !auto && me.mic === wanted) snd?.play(wanted ? "micOn" : "micOff"); // my own click, once the mic really changed; not the one at entering
     if (me) changed();
   };
   $("camButton").onclick = async () => {
@@ -513,10 +519,10 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Sharing ----
   let mineHidden = false; // one's own share is shown too, unless one hides it
   $("shareButton").onclick = async () => {
-    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; changed(); } });
-    me.sharing = false; changed(); await engine("host_stop");
+    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; shareStart = performance.now(); lastViewers = null; changed(); } });
+    me.sharing = false; shareStart = 0; lastViewers = null; changed(); await engine("host_stop");
   };
-  function shareEnded(message) { if (me?.sharing) { me.sharing = false; changed(); toast(message); engine("host_stop"); } }
+  function shareEnded(message) { if (me?.sharing) { me.sharing = false; shareStart = 0; lastViewers = null; changed(); toast(message); engine("host_stop"); } }
 
   // ---- Pictures: the screens fill the middle ----
   const picture = (m) => (m === me ? cam && (me.view?.getTracks()[0] === cam ? me.view : (me.view = new MediaStream([cam]))) : m.cam ? m.picture : null);
@@ -561,7 +567,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   }
   function play(video, stream) { if (video && video.srcObject !== stream) { video.classList.toggle("blank", !!stream); video.onloadeddata = () => video.classList.remove("blank"); video.srcObject = stream; if (stream) video.play().catch(() => {}); } }
   // One picture on the whole screen, with nothing around it.
-  let solo = false, wasFull = false;
+  let solo = false, wasFull = false; const AWAY = ["quietBars", "awaySide", "awayPeople"];
   async function alone(key) {
     closeMenu(); instant = true;
     if (solo) { solo = false; focused = null; document.body.classList.remove("solo"); if (!wasFull) await fullscreen(false); }
@@ -670,8 +676,26 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       // A camera that is up among the screens is not shown twice.
       c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(place(m)))); const seen = !stream || (tiles.has("cam" + m.id) && (!focused || focused === "cam" + m.id)); c.video.hidden = seen; play(c.video, seen ? null : stream); c.el.classList.toggle("opening", m === me && !!me.opening);
     }
+    soundScan();
     renderRooms(); if (!tiles.size) layout();
     if (menu.m) renderMenu();
+  }
+  // The sounds of other people: a new face, someone leaving, their mic, their share, their camera. Nothing in the first
+  // moments after entering a room (so a full room does not burst), and nothing while deafened.
+  function soundScan() {
+    if (!snd || !me) return;
+    const quiet = performance.now() - enteredAt < 4000, deaf = me.deaf, seen = new Set();
+    for (const m of members.values()) {
+      if (!m.who) continue;
+      const k = place(m); seen.add(k);
+      const cur = { mic: m.mic, cam: m.cam, sharing: m.sharing }, prev = snap.get(k); snap.set(k, cur);
+      if (quiet || deaf) continue;
+      if (!prev) { if (m.later) snd.play("join"); continue; }
+      if (cur.mic !== prev.mic) snd.play(cur.mic ? "theirMicOn" : "theirMicOff");
+      if (cur.sharing !== prev.sharing) snd.play(cur.sharing ? "share" : "unshare");
+      if (cur.cam !== prev.cam) snd.play(cur.cam ? "cam" : "uncam");
+    }
+    for (const k of [...snap.keys()]) if (!seen.has(k)) { snap.delete(k); if (!quiet && !deaf) snd.play("leave"); }
   }
   function renderBar() {
     if (!me) return;
@@ -785,7 +809,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   setInterval(() => { const bars = $("micLevel"); if (!bars || $("menu").hidden) return; const a = me?.meter; let v = 0; if (a) { const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); v = Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length); } const n = me?.mic && v > 0 ? Math.max(0, Math.min(22, Math.round((20 * Math.log10(v) + 55) / 2))) : 0; [...bars.children].forEach((b, i) => b.classList.toggle("on", i < n)); }, 60);
   addEventListener("mousedown", (e) => { if (menu.m && !holding.on && !$("menu").contains(e.target) && !e.target.closest(".dots,.chev")) closeMenu(); });
 
+  // A phone stops a page's sound for a call or for another app, and does not always start it again by itself.
+  const awake = () => { if (sound && !["running", "closed"].includes(sound.state)) sound.resume().catch(() => {}); };
+  for (const e of ["pointerup", "keydown", "focus"]) addEventListener(e, awake, true); document.addEventListener("visibilitychange", awake);
   async function tick() {
+    awake();
     if (!me) return;
     for (const m of [...members.values()]) watchdog(m);
     const all = await invoke("tile_status"), now = performance.now();
@@ -799,7 +827,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       } else t.info.textContent = "";
       statsOld[t.number] = { ...s, now };
     }
-    if (me.sharing) { const s = await invoke("host_status"); if (s && me?.sharing) $("shareInfo").textContent = T("watchedBy", s.viewers.filter((v) => v.state === 2).length); }
+    if (me.sharing) { const s = await invoke("host_status"); if (s && me?.sharing) {
+      const n = s.viewers.filter((v) => v.state === 2).length; $("shareInfo").textContent = T("watchedBy", n);
+      if (shareStart && performance.now() - shareStart > 5000 && lastViewers !== null && !me.deaf) snd?.play(n > lastViewers ? "watched" : n < lastViewers ? "unwatched" : null);
+      lastViewers = n;
+    } }
   }
   setInterval(() => { if (me) for (const m of [me, ...members.values()]) { const on = m.mic && loud(m.meter); if (on !== m.talks) { m.talks = on; m.card?.el.classList.toggle("talking", on); } document.querySelector(`.inside[data-id="${m.id}"]`)?.classList.toggle("talking", on); } }, 150);
 
@@ -822,8 +854,10 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   $("roomFull").onclick = () => fullscreen().then(() => wake());
   // The buttons have the last row to themselves, below the people, so they never lie over a picture. They come when the mouse is near their place, and go as soon as it leaves;
   // after a touch, or when they came by themselves, they stay for 3 seconds.
-  // On the full screen everything around the pictures goes too, once the mouse rests.
+  // The rooms at the side and the people stay where they are, unless the settings say that they go while the mouse rests
+  // over a shared screen. On the full screen the bar at the top goes with them, once neither of the two is there.
   const REST = 3000, SOON = 60, finger = matchMedia("(hover:none)"); let near = false, barsIdle = 0, goes = 0;
+  const auto = (part) => stored("auto-" + part) === "on";
   const classes = document.body.classList, busy = () => !!menu.m || !!document.querySelector("dialog[open]");
   function floating() { const on = !!me && tiles.size > 0; if (on === classes.contains("float")) return; classes.toggle("float", on); if (!on) classes.remove("dockAway"); wake(); }
   function besideDock(x, y) {
@@ -833,18 +867,20 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Without a place: something else calls for the buttons, or a finger, which cannot come near without touching.
   function wake(x, y) {
     if (!me) return;
-    if (classes.contains("quietBars")) { classes.remove("quietBars"); instant = true; layout(); }
+    if (AWAY.some((c) => classes.contains(c))) { if (classes.contains("quietBars")) instant = true; else calm = true; classes.remove(...AWAY); layout(); follow(400); }
     near = x !== undefined && !finger.matches && besideDock(x, y);
     if (near || x === undefined || finger.matches) { clearTimeout(idle); idle = 0; if (classes.contains("dockAway")) { classes.remove("dockAway"); follow(); } }
     if (!near) dockLater(x !== undefined && !finger.matches ? SOON : REST);
-    clearTimeout(barsIdle); if (isFull()) barsIdle = setTimeout(restBars, REST);
+    clearTimeout(barsIdle); if (tiles.size && (isFull() || auto("side") || auto("people"))) barsIdle = setTimeout(restBars, REST);
   }
   function dockLater(ms = REST) { if (!classes.contains("float") || classes.contains("dockAway")) return; const at = performance.now() + ms; if (idle && at >= goes) return; clearTimeout(idle); goes = at; idle = setTimeout(restDock, ms); }
   function restDock() { idle = 0; if (!me || near || !classes.contains("float")) return; if (busy()) return dockLater(300); classes.add("dockAway"); follow(); }
   function restBars() {
-    if (!me || !isFull() || !tiles.size) return;
+    if (!me || !tiles.size) return;
     if (busy() || near || document.querySelector(":is(#titleBar,#side,#people,#closed,#chat):hover")) { barsIdle = setTimeout(restBars, REST); return; }
-    classes.add("quietBars"); instant = true; layout();
+    const side = auto("side") && !narrow.matches, people = auto("people"), all = isFull() && !chat.at() && (side || classes.contains("noSide")) && (people || classes.contains("noPeople"));
+    if (!side && !people && !all) return;
+    classes.toggle("awaySide", side); classes.toggle("awayPeople", people); classes.toggle("quietBars", all); if (all) instant = true; else calm = true; layout(); follow(400);
   }
   addEventListener("mousemove", (e) => { if (me && e.moved && document.body.dataset.view === "room") wake(e.clientX, e.clientY); });
   document.documentElement.addEventListener("mouseleave", () => { near = false; if (me) dockLater(SOON); });
@@ -893,5 +929,5 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // While this account is here from another device too, a share of this one goes by a name of its own.
   const shareName = () => ([...members.values()].some(own) ? me.id : "");
   return { listen, hear, revoice, gateMoved, call: call_, endCall: () => { if (me?.call && !members.size) leave(T("callEnded")); }, recut: () => { if (me) follow(); }, member, membersOf, pidIn, roleOf, reach, appoint, mayArrange, mate: (...a) => mate(...a), talk: (uid) => { if (!chat.is("@" + uid, "dm")) chat.show("@" + uid, "dm"); }, letters: chat, onPeople: (f, g, m) => { onPeople = f; folk = g; mate = m; },
-    shareName, doubled, go, visit, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, camsChanged, chat: (v) => chat.hear(v), pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
+    shareName, doubled, go, visit, presence, renderRooms, heard, tileEvent, shaped, clicked, moved, zoomed, menuOn, shareEnded, inside: () => !!me, profile, reword, devices, camsChanged, autoChanged: () => wake(), chat: (v) => chat.hear(v), pingChanged, modeChanged, floating, actions, onAsk: (f) => { ask = f; }, onServer: (f) => { onServer = f; }, onVoice: (f) => { openVoice = f; }, forgetPresence: () => outside.clear() };
 }
