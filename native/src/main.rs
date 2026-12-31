@@ -1283,13 +1283,21 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(keep_account(app.clone()));
     app.state::<App>().meet_people(app);
     let (back, bar) = colours(&theme);
-    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+    // WebView2 will not let the page start a sound on its own until the user has clicked, but the room sounds play by
+    // themselves (someone joins, mutes, shares a screen), so the webview is told to allow sound without a click. The rest
+    // of the string is wry's own default, kept because setting this replaces it. FUNCORD_BROWSER_ARGS is for tests.
+    let browser_args = format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {}",
+        std::env::var("FUNCORD_BROWSER_ARGS").unwrap_or_default()
+    );
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .additional_browser_args(browser_args.trim_end());
     #[cfg(feature = "testing")]
     let hidden = std::env::var("FUNCORD_DATA").is_ok() && std::env::var("FUNCORD_SHOW").is_err();
     #[cfg(feature = "testing")]
     let builder = match std::env::var("FUNCORD_DATA") {
         // Out of sight, so tests don't disturb whoever is using the computer.
-        Ok(dir) => (if hidden { builder.position(-6000.0, 100.0).focused(false).skip_taskbar(true) } else { builder }).data_directory(dir.into()).additional_browser_args(&std::env::var("FUNCORD_BROWSER_ARGS").unwrap_or_default()),
+        Ok(dir) => (if hidden { builder.position(-6000.0, 100.0).focused(false).skip_taskbar(true) } else { builder }).data_directory(dir.into()),
         _ => builder,
     };
     if updating() {

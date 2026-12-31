@@ -1,6 +1,6 @@
 [package]
 name = "funcord"
-version = "3.7.1"
+version = "3.7.2"
 edition = "2024"
 description = "Rooms for sharing screens, voice and cameras, straight from one computer to the other"
 license = "MIT"

@@ -42,6 +42,7 @@ const words = {
   snd_out: ["أنت تطلع من الروم", "You leave the room"], snd_moved: ["تنتقل لروم ثاني", "You move to another room"],
   snd_micOn: ["تفتح مايكك", "You turn your mic on"], snd_micOff: ["تقفل مايكك", "You turn your mic off"],
   snd_theirMicOn: ["واحد يفتح مايكه", "Someone turns their mic on"], snd_theirMicOff: ["واحد يقفل مايكه", "Someone turns their mic off"],
+  snd_deafen: ["تقفل السماعة والمايك", "You deafen"], snd_undeafen: ["ترجّع السماعة والمايك", "You undeafen"],
   snd_share: ["واحد يفتح شير", "Someone starts a share"], snd_unshare: ["واحد يقفل شير", "Someone stops a share"],
   snd_watched: ["واحد يبدأ يشاهد شيرك", "Someone starts watching your share"], snd_unwatched: ["واحد يوقف مشاهدة شيرك", "Someone stops watching your share"],
   snd_cam: ["واحد يفتح كاميرته", "Someone turns their camera on"], snd_uncam: ["واحد يقفل كاميرته", "Someone turns their camera off"],

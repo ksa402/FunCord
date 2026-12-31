@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.7.2
+
+- **The room sounds now play on Windows.** They were silent there: Windows would not let the program begin a sound on its own, only the live voice, so a join, a mute or a share — which start by themselves, not by a click — made no sound. Now they all play.
+- **The right mute and deafen sounds.** The microphone plays the mute and unmute sounds, not the short push-to-talk clicks, and closing or opening the ears and microphone together now has its own sound.
+- **Every event sounds for the one who does it, too** — your own coming in, your microphone, your camera, your screen — the way everyone else in the room already hears it.
+
+The sounds play from files placed in the program; the download here ships without them.
+
 ## 3.7.1
 
 - **Every one of your own devices in a room hears and speaks.** Two devices signed in to one account are no longer silenced to each other, and a sound a phone had stopped comes back by itself.

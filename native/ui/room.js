@@ -49,8 +49,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // One press closes ears and microphone together; the next brings both back as they were.
   async function deafen() {
     if (!me) return; me.deaf = !me.deaf; loudness();
-    if (me.deaf) { me.micWas = me.mic; me.mic = false; if (mic) mic.enabled = false; changed(); toast(T("deafenedYou")); }
-    else { const back = me.micWas && !me.mic && !silenced(me); me.micWas = false; if (back) await $("micButton").onclick(); else changed(); }
+    if (me.deaf) { me.micWas = me.mic; me.mic = false; if (mic) mic.enabled = false; snd?.play("deafen"); changed(); toast(T("deafenedYou")); }
+    else { const back = me.micWas && !me.mic && !silenced(me); me.micWas = false; snd?.play("undeafen"); if (back) { autoMic = true; await $("micButton").onclick(); } else changed(); } // my own, and the mic's own sound is left out here
     if (menu.m?.panel) renderMenu(true);
   }
   // The page and the engine each play a part of the sound, so both are told which speaker.
@@ -297,6 +297,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     timer = setInterval(tick, 1000); navigator.mediaDevices?.enumerateDevices().catch(() => {}); // the first look at the devices is slow: done now, not when the camera is pressed
     enteredAt = performance.now(); snap.clear(); shareStart = 0; lastViewers = null;
     autoMic = stored("micOn") !== "off"; if (autoMic) $("micButton").onclick();
+    if (!me.call) snd?.play("join"); // my own coming in, the sound everyone in the room hears too
   }
   async function roomName(name) { me.room = name; titled(); if (me.call) return; await invoke("room_save", { code: me.code, name }); await home(); if (me) renderMembers(); }
   async function leave(message) {
@@ -485,11 +486,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (me) changed();
   };
   $("camButton").onclick = async () => {
-    if (me.cam) return stopCam();
+    if (me.cam) { snd?.play("uncam"); return stopCam(); }
     if (me.opening) { camTurn++; me.opening = false; return changed(); }
     const here = me; me.opening = true; renderBar(); renderMembers(); let mine = true;
     try { mine = await openCam(); if (mine) me.cam = true; } catch (e) { mine = me === here && me.opening; if (mine) trouble(e, "aCam"); }
-    if (mine && me === here) { me.opening = false; changed(); }
+    if (mine && me === here) { me.opening = false; if (me.cam) snd?.play("cam"); changed(); } // my own camera, as the others hear it too
   };
 
   // ---- Ping: everyone measures their own line and tells the others, so all see the same number for one person ----
@@ -519,8 +520,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Sharing ----
   let mineHidden = false; // one's own share is shown too, unless one hides it
   $("shareButton").onclick = async () => {
-    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; shareStart = performance.now(); lastViewers = null; changed(); } });
-    me.sharing = false; shareStart = 0; lastViewers = null; changed(); await engine("host_stop");
+    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; shareStart = performance.now(); lastViewers = null; snd?.play("share"); changed(); } });
+    me.sharing = false; shareStart = 0; lastViewers = null; snd?.play("unshare"); changed(); await engine("host_stop");
   };
   function shareEnded(message) { if (me?.sharing) { me.sharing = false; shareStart = 0; lastViewers = null; changed(); toast(message); engine("host_stop"); } }
 
