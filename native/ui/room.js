@@ -49,8 +49,8 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // One press closes ears and microphone together; the next brings both back as they were.
   async function deafen() {
     if (!me) return; me.deaf = !me.deaf; loudness();
-    if (me.deaf) { me.micWas = me.mic; me.mic = false; if (mic) mic.enabled = false; changed(); toast(T("deafenedYou")); }
-    else { const back = me.micWas && !me.mic && !silenced(me); me.micWas = false; if (back) await $("micButton").onclick(); else changed(); }
+    if (me.deaf) { me.micWas = me.mic; me.mic = false; if (mic) mic.enabled = false; snd?.play("deafen"); changed(); toast(T("deafenedYou")); }
+    else { const back = me.micWas && !me.mic && !silenced(me); me.micWas = false; snd?.play("undeafen"); if (back) { autoMic = true; await $("micButton").onclick(); } else changed(); } // my own, and the mic's own sound is left out here
     if (menu.m?.panel) renderMenu(true);
   }
   // The page and the engine each play a part of the sound, so both are told which speaker.

@@ -7,8 +7,9 @@ import { icon } from "./icons.js";
 // [event id, the file it plays]. Several events may share a file (the two mic clicks), so a file is decoded only once.
 export const EVENTS = [
   ["join", "user_join"], ["leave", "user_leave"], ["out", "disconnect"], ["moved", "user_moved"],
-  ["micOn", "ptt_start"], ["micOff", "ptt_stop"],
-  ["theirMicOn", "ptt_start"], ["theirMicOff", "ptt_stop"],
+  ["micOn", "unmute"], ["micOff", "mute"],
+  ["theirMicOn", "unmute"], ["theirMicOff", "mute"],
+  ["deafen", "deafen"], ["undeafen", "undeafen"],
   ["share", "stream_started"], ["unshare", "stream_ended"],
   ["watched", "stream_user_joined"], ["unwatched", "stream_user_left"],
   ["cam", "camera_on"], ["uncam", "camera_off"],
