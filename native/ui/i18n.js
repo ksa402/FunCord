@@ -35,6 +35,17 @@ const words = {
   hisVoice: ["صوته", "Voice"], hisSound: ["صوت شيره", "Screen sound"], mute: ["كتم", "Mute"], unmute: ["إلغاء الكتم", "Unmute"], fast: ["تأخير أقل", "Less delay"], sharp: ["جودة أعلى", "Higher quality"], closeShare: ["أغلق شيره عندي", "Close this screen"], onlyThis: ["خل هذا الشير بس", "Only this screen"], hideMine: ["أخفه عندي", "Hide it here"], bigCam: ["كبّر الكاميرا بالنص", "Enlarge camera"], smallCam: ["رجّع الكاميرا تحت", "Shrink camera"], focus: ["كبّره لحاله", "Enlarge"], unfocus: ["رجّع كل الشيرات", "Show all screens"], devices: ["غيّر المايك أو الكاميرا", "Change mic or camera"],
   // settings
   tProfile: ["بروفايلك", "Profile"], tVoice: ["الصوت والكاميرا", "Voice and camera"], tWatch: ["الشيرات", "Screens"], tLook: ["المظهر واللغة", "Look and language"], tMore: ["متقدم", "Advanced"],
+  // sounds
+  tSounds: ["الأصوات", "Sounds"], sndText: ["كل الأصوات شغالة. تقدر تطفّيها كلها بضغطة، أو تطفّي صوت معيّن.", "All sounds are on. Turn them all off with one press, or silence any single one."],
+  sndAll: ["شغّل الكل", "All on"], sndNone: ["أطفئ الكل", "All off"], sndTry: ["جرّب", "Try"],
+  snd_join: ["واحد يدخل الروم", "Someone joins the room"], snd_leave: ["واحد يطلع من الروم", "Someone leaves the room"],
+  snd_out: ["أنت تطلع من الروم", "You leave the room"], snd_moved: ["تنتقل لروم ثاني", "You move to another room"],
+  snd_micOn: ["تفتح مايكك", "You turn your mic on"], snd_micOff: ["تقفل مايكك", "You turn your mic off"],
+  snd_theirMicOn: ["واحد يفتح مايكه", "Someone turns their mic on"], snd_theirMicOff: ["واحد يقفل مايكه", "Someone turns their mic off"],
+  snd_share: ["واحد يفتح شير", "Someone starts a share"], snd_unshare: ["واحد يقفل شير", "Someone stops a share"],
+  snd_watched: ["واحد يبدأ يشاهد شيرك", "Someone starts watching your share"], snd_unwatched: ["واحد يوقف مشاهدة شيرك", "Someone stops watching your share"],
+  snd_cam: ["واحد يفتح كاميرته", "Someone turns their camera on"], snd_uncam: ["واحد يقفل كاميرته", "Someone turns their camera off"],
+  snd_message: ["رسالة في الشات", "A message in the chat"], snd_letter: ["رسالة خاصة", "A private message"],
   sMic: ["المايك", "Microphone"], sCam: ["الكاميرا", "Camera"], sSpeaker: ["السماعة", "Speaker"], sMicStart: ["المايك يشتغل أول ما أدخل روم", "Turn the mic on when I join a room"], winDefault: ["الافتراضي في ويندوز", "Windows default"], noLabel: ["جهاز بدون اسم", "Unnamed device"],
   sMode: ["كيف تبغى تشوف الشيرات؟", "How do you want to watch screens?"], sModeText: ["هذا للكل. ولشير شخص معين غيّره من زر الخيارات على شيره.", "This is for everyone. Change it for one person from the options on their screen."], sFast: ["تأخير أقل", "Less delay"], sFastText: ["تشوفه أول بأول، وممكن تنزل الجودة", "Almost live; the picture may soften"], sSharp: ["جودة أعلى", "Higher quality"], sSharpText: ["أوضح صورة، متأخرة ثانية أو أكثر", "The clearest picture, a second or more late"], sPing: ["عداد البنق على الأشخاص", "Ping on people"], pAll: ["للكل", "Everyone"], pMine: ["لي أنا بس", "Only me"], pNone: ["مخفي", "Hidden"],
   sTheme: ["المظهر", "Look"], dark: ["رصاصي غامق", "Dark grey"], black: ["أسود", "Black"], light: ["أبيض", "White"], sLang: ["اللغة", "Language"],

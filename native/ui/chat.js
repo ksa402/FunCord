@@ -5,7 +5,7 @@ import { icon } from "./icons.js";
 import { avatar } from "./faces.js";
 import { onHold } from "./touch.js";
 const PAGE_EDGE = 240, TOGETHER = 5 * 60_000, LATE = 8000;
-export function chats({ invoke, $, toast, menu, sure, mayManage, titleOf, changed, who, deeds }) {
+export function chats({ invoke, $, toast, sounds: snd, menu, sure, mayManage, titleOf, changed, who, deeds }) {
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const logs = new Map(), last = new Map(), mine = new Map(), drafts = new Map(), finger = matchMedia("(hover:none)"); let open = null; // { code, at }
   // A friend is a "server" of its own here, "@" and who they are, with one place in it. Their letters go another way.
@@ -34,7 +34,7 @@ export function chats({ invoke, $, toast, menu, sure, mayManage, titleOf, change
     if (t === "chat") {
       const own = v.m.pid === mine.get(code); if (own && v.k) l.sent = l.sent.filter((s) => s.k !== v.k); if (l.list.some((m) => m.n === v.m.n)) return here && draw(end);
       l.list.push(v.m); last.set(code, { ...last.get(code), [at]: Math.max(v.m.n, last.get(code)?.[at] || 0) }); if (own) read(code, at, v.m.n);
-      if (here) { draw(end || own); if (!end && !own) $("chatNew").hidden = false; seen(); } if (friend(code) && !own && !(here && looking())) toast(T("letterFrom", called(v.m.name))); changed();
+      if (here) { draw(end || own); if (!end && !own) $("chatNew").hidden = false; seen(); } if (friend(code) && !own && !(here && looking())) toast(T("letterFrom", called(v.m.name))); if (!own && !(here && looking())) snd?.play(friend(code) ? "letter" : "message"); changed();
     } else if (t === "chat-log") {
       const box = $("chatList"), from = box.scrollHeight - box.scrollTop;
       if (v.before) { const old = v.list.filter((m) => !l.list.some((x) => x.n === m.n)); l.list = [...old, ...l.list]; l.more = v.more; l.first = v.first ?? l.first; }

@@ -7,13 +7,14 @@ import { avatar, dress, remember, small } from "./faces.js";
 import { chats } from "./chat.js";
 import { line as voiceLine, wanted } from "./voice.js";
 import { held as holding, onHold } from "./touch.js";
-export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure }) {
+export function rooms({ invoke, engine, $, toast, show, format, home, settings, pick, fullscreen, isFull, sure, sounds: snd }) {
   const STUN = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
   const SHARE = { connecting: "sConnecting", waiting: "sWaiting", asking: "sAsking", reconnecting: "sReconnecting", blocked: "sBlocked" };
   const menu = { m: null, share: false, x: 0, y: 0 };
   let me = null; // { id, who, code, name, face, mic, cam, sharing }
   const members = new Map(), tiles = new Map();
   let focused = null, numbers = 0, timer = null, sound = null, mic = null, cam = null, idle = null, statsOld = {};
+  let enteredAt = 0, autoMic = false, shareStart = 0, lastViewers = null; const snap = new Map(); // for the event sounds: a picture of each person, to notice what changes
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const stored = (key, value) => value === undefined ? localStorage.getItem(key) || "" : localStorage.setItem(key, value);
 
@@ -103,7 +104,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // Places for text alone. A server from before 3.6 has none.
   const chatsOf = (code) => { const live = outside.get(code)?.chats; if (live) return live; try { return JSON.parse(stored("chats:" + code)) || []; } catch { return []; } }, chatName = (r) => r?.name || T("mainChat");
   let onPeople = () => {}, folk = { deeds: () => [], profile() {}, members() {} }, mate = () => null;
-  const chat = chats({ invoke, $, toast, who: (p) => folk.profile(p), deeds: (p) => folk.deeds(p), menu: (...a) => actions(...a), sure, mayManage: (code) => mayArrange(code), changed: () => { renderRooms(); onPeople(true); if (me) layout(); },
+  const chat = chats({ invoke, $, toast, sounds: snd, who: (p) => folk.profile(p), deeds: (p) => folk.deeds(p), menu: (...a) => actions(...a), sure, mayManage: (code) => mayArrange(code), changed: () => { renderRooms(); onPeople(true); if (me) layout(); },
     titleOf: (code, at) => { if (code[0] === "@") return { name: called(mate(code.slice(1))?.name), mate: true }; const c = chatsOf(code).find((r) => r.id === at); return c ? { name: chatName(c) } : { name: placeName(placesOf(code).find((r) => r.id === at)), room: true }; } });
   const talk = (code, at) => (chat.is(code, at) ? chat.hide() : chat.show(code, at)), overlay = matchMedia("(max-width:1080px)"); // where there is no room beside the pictures, the chat lies over them
   $("chatToggle").onclick = () => me && talk(me.code, me.at || placesOf(me.code)[0].id); overlay.onchange = () => { if (me) layout(); };
@@ -294,11 +295,13 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     $("manageButton").hidden = true;
     show("room"); renderBar(); syncTiles(); showCard();
     timer = setInterval(tick, 1000); navigator.mediaDevices?.enumerateDevices().catch(() => {}); // the first look at the devices is slow: done now, not when the camera is pressed
-    if (stored("micOn") !== "off") $("micButton").onclick();
+    enteredAt = performance.now(); snap.clear(); shareStart = 0; lastViewers = null;
+    autoMic = stored("micOn") !== "off"; if (autoMic) $("micButton").onclick();
   }
   async function roomName(name) { me.room = name; titled(); if (me.call) return; await invoke("room_save", { code: me.code, name }); await home(); if (me) renderMembers(); }
   async function leave(message) {
     if (!me) return;
+    snd?.play("out"); snap.clear();
     // Nothing is kept of a call between two.
     if (me.call) for (const k of ["call", ...["named:", "at:", "rooms:", "chats:", "icon:"].map((k) => k + me.code)]) localStorage.removeItem(k); else chosen = me.code; document.body.classList.remove("calling"); me.card?.el.remove(); for (const d of document.querySelectorAll("#manage[open],#sure[open],#picker[open]")) d.close();
     me = null; clearInterval(timer); clearTimeout(idle); clearTimeout(barsIdle); idle = 0; near = false; closeMenu();
@@ -336,7 +339,7 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
     if (t === "full") return toast(T("roomFull"));
     if (t === "fatal") return leave(T(code === 4008 ? "roomFull" : "elsewhere"));
     if (t === "welcome") {
-      if (more.moved) { focused = null; for (const m of [...members.values()]) forget(m); } // another room: nobody from the last one
+      if (more.moved) { focused = null; for (const m of [...members.values()]) forget(m); snd?.play("moved"); enteredAt = performance.now(); snap.clear(); } // another room: nobody from the last one
       me.at = more.at || "main"; stored("at:" + me.code, me.at);
       for (const m of members.values()) if (!ids.includes(m.id)) m.leaving ||= Date.now();
       ids.forEach(meet); for (const p of more.people || []) members.get(p.id).pid = p.pid;
@@ -473,9 +476,12 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   function changed() { tellAll(); showCard(); renderBar(); syncTiles(); renderMembers(); }
   $("micButton").onclick = async () => {
     if (!me.mic && silenced(me)) return toast(T("silencedYou"));
+    const auto = autoMic; autoMic = false;
     me.mic = !me.mic; if (me.mic && me.deaf) { me.deaf = me.micWas = false; loudness(); } // who speaks also hears
+    const wanted = me.mic;
     if (mic) mic.enabled = me.mic;
     else if (me.mic) { $("micButton").disabled = true; try { await openMic(); } catch (e) { if (me) me.mic = false; trouble(e, "aMic"); } $("micButton").disabled = false; }
+    if (me && !auto && me.mic === wanted) snd?.play(wanted ? "micOn" : "micOff"); // my own click, once the mic really changed; not the one at entering
     if (me) changed();
   };
   $("camButton").onclick = async () => {
@@ -513,10 +519,10 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
   // ---- Sharing ----
   let mineHidden = false; // one's own share is shown too, unless one hides it
   $("shareButton").onclick = async () => {
-    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; changed(); } });
-    me.sharing = false; changed(); await engine("host_stop");
+    if (!me.sharing) return pick(true, (label, share) => { if (me) { Object.assign(me, { sharing: true, shares: label, share }); mineHidden = false; statsOld = {}; shareStart = performance.now(); lastViewers = null; changed(); } });
+    me.sharing = false; shareStart = 0; lastViewers = null; changed(); await engine("host_stop");
   };
-  function shareEnded(message) { if (me?.sharing) { me.sharing = false; changed(); toast(message); engine("host_stop"); } }
+  function shareEnded(message) { if (me?.sharing) { me.sharing = false; shareStart = 0; lastViewers = null; changed(); toast(message); engine("host_stop"); } }
 
   // ---- Pictures: the screens fill the middle ----
   const picture = (m) => (m === me ? cam && (me.view?.getTracks()[0] === cam ? me.view : (me.view = new MediaStream([cam]))) : m.cam ? m.picture : null);
@@ -670,8 +676,26 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       // A camera that is up among the screens is not shown twice.
       c.back.hidden = !(m.sharing && (m === me ? mineHidden : closed.has(place(m)))); const seen = !stream || (tiles.has("cam" + m.id) && (!focused || focused === "cam" + m.id)); c.video.hidden = seen; play(c.video, seen ? null : stream); c.el.classList.toggle("opening", m === me && !!me.opening);
     }
+    soundScan();
     renderRooms(); if (!tiles.size) layout();
     if (menu.m) renderMenu();
+  }
+  // The sounds of other people: a new face, someone leaving, their mic, their share, their camera. Nothing in the first
+  // moments after entering a room (so a full room does not burst), and nothing while deafened.
+  function soundScan() {
+    if (!snd || !me) return;
+    const quiet = performance.now() - enteredAt < 4000, deaf = me.deaf, seen = new Set();
+    for (const m of members.values()) {
+      if (!m.who) continue;
+      const k = place(m); seen.add(k);
+      const cur = { mic: m.mic, cam: m.cam, sharing: m.sharing }, prev = snap.get(k); snap.set(k, cur);
+      if (quiet || deaf) continue;
+      if (!prev) { if (m.later) snd.play("join"); continue; }
+      if (cur.mic !== prev.mic) snd.play(cur.mic ? "theirMicOn" : "theirMicOff");
+      if (cur.sharing !== prev.sharing) snd.play(cur.sharing ? "share" : "unshare");
+      if (cur.cam !== prev.cam) snd.play(cur.cam ? "cam" : "uncam");
+    }
+    for (const k of [...snap.keys()]) if (!seen.has(k)) { snap.delete(k); if (!quiet && !deaf) snd.play("leave"); }
   }
   function renderBar() {
     if (!me) return;
@@ -803,7 +827,11 @@ export function rooms({ invoke, engine, $, toast, show, format, home, settings, 
       } else t.info.textContent = "";
       statsOld[t.number] = { ...s, now };
     }
-    if (me.sharing) { const s = await invoke("host_status"); if (s && me?.sharing) $("shareInfo").textContent = T("watchedBy", s.viewers.filter((v) => v.state === 2).length); }
+    if (me.sharing) { const s = await invoke("host_status"); if (s && me?.sharing) {
+      const n = s.viewers.filter((v) => v.state === 2).length; $("shareInfo").textContent = T("watchedBy", n);
+      if (shareStart && performance.now() - shareStart > 5000 && lastViewers !== null && !me.deaf) snd?.play(n > lastViewers ? "watched" : n < lastViewers ? "unwatched" : null);
+      lastViewers = n;
+    } }
   }
   setInterval(() => { if (me) for (const m of [me, ...members.values()]) { const on = m.mic && loud(m.meter); if (on !== m.talks) { m.talks = on; m.card?.el.classList.toggle("talking", on); } document.querySelector(`.inside[data-id="${m.id}"]`)?.classList.toggle("talking", on); } }, 150);
 

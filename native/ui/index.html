@@ -223,7 +223,7 @@
 <dialog id="settings">
   <nav id="tabs">
     <h2 data-t="settings"></h2>
-    <button data-tab="profile" data-i="user"><span data-t="tProfile"></span></button><button data-tab="voice" data-i="mic"><span data-t="tVoice"></span></button><button data-tab="watching" data-i="screen"><span data-t="tWatch"></span></button><button data-tab="look" data-i="look"><span data-t="tLook"></span></button><button data-tab="battery" data-i="battery"><span data-t="tBattery"></span></button><button data-tab="more" data-i="tune"><span data-t="tMore"></span></button>
+    <button data-tab="profile" data-i="user"><span data-t="tProfile"></span></button><button data-tab="voice" data-i="mic"><span data-t="tVoice"></span></button><button data-tab="sounds" data-i="sound"><span data-t="tSounds"></span></button><button data-tab="watching" data-i="screen"><span data-t="tWatch"></span></button><button data-tab="look" data-i="look"><span data-t="tLook"></span></button><button data-tab="battery" data-i="battery"><span data-t="tBattery"></span></button><button data-tab="more" data-i="tune"><span data-t="tMore"></span></button>
   </nav>
   <button class="bare closeBox" id="settingsClose" data-i="close" data-tip="close"></button>
   <div id="panes">
@@ -268,6 +268,11 @@
       <label class="switch"><span data-t="sAutoSide"></span><input type="checkbox" id="autoSide"></label>
       <label class="switch"><span data-t="sAutoPeople"></span><input type="checkbox" id="autoPeople"></label>
       <h3 data-t="sSides"></h3><div class="line sides"><b data-t="sSideMine"></b><div class="seg" id="sideMine"></div></div><div class="line sides"><b data-t="sSideTheirs"></b><div class="seg" id="sideTheirs"></div></div>
+    </div>
+    <div data-pane="sounds">
+      <p data-t="sndText"></p>
+      <div class="row"><button id="soundsAll" class="primary" data-t="sndAll"></button><button id="soundsNone" class="quiet" data-t="sndNone"></button></div>
+      <ul id="soundList"></ul>
     </div>
     <div data-pane="battery">
       <p data-t="batText"></p><p id="batterySaver" class="bad" data-t="batSaver" hidden></p>
