@@ -10,13 +10,28 @@ export function calls({ invoke, $, toast, stored, settings, room, format }) {
   const send = async (to, v) => { try { return (await (to.uid ? invoke("mate_ring", { uid: to.uid, v }) : invoke("member_ring", { code: to.code, pid: to.pid, v }))) || { ok: true }; } catch { return { ok: false, why: "silent" }; } };
   const same = (a, b) => !!a && !!b && (a.uid ? a.uid === b.uid : a.code === b.code && a.pid === b.pid);
 
-  // ---- The sound: soft, and none at all while one talks to others, unless one wants it ----
-  function ring(on, own) {
-    if (bell) { clearInterval(bell.t); bell.sound.close(); bell = null; } invoke("call_light", { on: on && !own }); if (!on || (room.inside() && stored("ringBusy") !== "on")) return;
+  // ---- The sound: the ring plays from a file and loops; none at all while one talks to others, unless one wants it ----
+  // If a sound file is absent or cannot decode, the small built-in tune below stands in so calls still ring.
+  const ringBufs = new Map();
+  function loadRing(file) {
+    if (!ringBufs.has(file)) ringBufs.set(file, fetch("sounds/" + file + ".mp3").then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => new OfflineAudioContext(1, 1, 48000).decodeAudioData(b)).catch(() => null));
+    return ringBufs.get(file);
+  }
+  async function ring(on, own) {
+    if (bell) { bell.stop(); bell = null; } invoke("call_light", { on: on && !own }); if (!on || (room.inside() && stored("ringBusy") !== "on")) return;
     const sound = new AudioContext(); if (stored("speaker")) sound.setSinkId?.(stored("speaker")).catch(() => {});
-    const note = (hz, at, len, loud) => { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.type = "triangle"; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + len); };
-    const play = () => { if (own) note(420, 0, 0.9, 0.05); else { for (const [hz, at] of [[659, 0], [831, 0.16], [988, 0.32], [831, 0.62], [988, 0.78]]) note(hz, at, 0.5, 0.16); navigator.vibrate?.([300, 150, 300]); } };
-    play(); bell = { sound, t: setInterval(play, own ? 3200 : 2400) };
+    if (sound.state !== "running") sound.resume().catch(() => {});
+    const b = { sound, src: null, timer: 0, vib: 0, stopped: false, stop() { this.stopped = true; clearInterval(this.timer); clearInterval(this.vib); try { this.src?.stop(); } catch {} sound.close().catch(() => {}); } };
+    bell = b;
+    if (!own) { navigator.vibrate?.([300, 150, 300]); b.vib = setInterval(() => navigator.vibrate?.([300, 150, 300]), 2400); }
+    const buf = await loadRing(own ? "outgoing-ring" : "incoming-ring");
+    if (b.stopped || bell !== b) return;
+    if (buf) { const s = sound.createBufferSource(), g = sound.createGain(); s.buffer = buf; s.loop = true; g.gain.value = own ? 0.5 : 0.85; s.connect(g).connect(sound.destination); s.start(); b.src = s; }
+    else { // no file in this build: the little tune
+      const note = (hz, at, len, loud) => { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.type = "triangle"; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + len); };
+      const play = () => { if (own) note(420, 0, 0.9, 0.05); else for (const [hz, at] of [[659, 0], [831, 0.16], [988, 0.32], [831, 0.62], [988, 0.78]]) note(hz, at, 0.5, 0.16); };
+      play(); b.timer = setInterval(play, own ? 3200 : 2400);
+    }
   }
 
   // ---- The card at the bottom ----

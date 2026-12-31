@@ -13,7 +13,7 @@ window.__loud=async(ms=3000)=>{let top=0;const d=new Float32Array(2048);for(cons
   await b.open(); await b.hello("فهد"); await b.js(joinBy(code)); for (const x of [a, b]) await x.until(people(2), 25000); await wait(1500);
   const two = await tell("two accounts", { one: a, two: b });
   // A phone that stopped the sound
-  await b.js("Promise.all(__taps.map(t=>t.context.suspend())).then(()=>1)"); await b.until("__taps.at(-1).context.state==='running'", 5000); const back = await b.js("__loud()"); console.log("after the sound was stopped from outside:", back); assert.ok(back > 0.02);
+  await b.js("Promise.all(__taps.map(t=>t.context.state==='running'&&t.context.suspend())).then(()=>1)"); await b.until("__taps.some(t=>t.context.state==='running')", 5000); const back = await b.js("__loud()"); console.log("after the sound was stopped from outside:", back); assert.ok(back > 0.02);
   await b.js("document.getElementById('roomLeave').click()"); await a.until("document.querySelectorAll('.person').length===1");
   const key = await a.js(`${T}('account_key')`); await wait(500); await c.open(); await c.js(`${T}('account_use',{key:${JSON.stringify(key)}})`); await c.open(); await c.until("document.getElementById('meName').textContent==='سعد'"); await c.js(joinBy(code)); for (const x of [a, c]) await x.until(people(2), 25000); await wait(1500);
   const same = await tell("one account on two devices", { one: a, same: c });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.3
+
+- **All room sounds and call ringtones are now included in every release.** Room events (join, leave, move, mute, deafen, camera, screen share, messages) and incoming/outgoing call ringtones now ship directly with the Windows installer, Android app, and web site, and work immediately after updating.
+- **A real ringtone for calls.** An incoming call and a call you are making each play their own looping ring until answered or ended.
+
 ## 3.7.2
 
 - **The room sounds now play on Windows.** They were silent there: Windows would not let the program begin a sound on its own, only the live voice, so a join, a mute or a share — which start by themselves, not by a click — made no sound. Now they all play.
