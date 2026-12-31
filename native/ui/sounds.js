@@ -1,6 +1,6 @@
 // Short sounds for what happens in a room. Each event has one file in sounds/; a missing file just means that event
-// is silent. The files ship in the owner's and friends' builds, never in the public repo. All sounds are on by
-// default; the user can turn them all off or on at once, or silence any one of them (Settings → Sounds).
+// is silent. All sounds are on by default; the user can turn them all off or on at once, or silence any one of them
+// (Settings → Sounds).
 import { t as T } from "./i18n.js";
 import { icon } from "./icons.js";
 

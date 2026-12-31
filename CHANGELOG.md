@@ -2,7 +2,8 @@
 
 ## 3.7.3
 
-- **A real ringtone for calls.** An incoming call and a call you are making now each play their own ring, looping until it is answered or ends, in place of the little built-in tune. The public download, which carries no sound files, keeps the little tune.
+- **All room sounds and call ringtones are now included in every release.** Room events (join, leave, move, mute, deafen, camera, screen share, messages) and incoming/outgoing call ringtones now ship directly with the Windows installer, Android app, and web site, and work immediately after updating.
+- **A real ringtone for calls.** An incoming call and a call you are making each play their own looping ring until answered or ended.
 
 ## 3.7.2
 

@@ -11,8 +11,7 @@ export function calls({ invoke, $, toast, stored, settings, room, format }) {
   const same = (a, b) => !!a && !!b && (a.uid ? a.uid === b.uid : a.code === b.code && a.pid === b.pid);
 
   // ---- The sound: the ring plays from a file and loops; none at all while one talks to others, unless one wants it ----
-  // The file ships in the owner's build, friends' APK and the owner's site, never in the public download; without it the
-  // small tune below stands in, so the public program still rings.
+  // If a sound file is absent or cannot decode, the small built-in tune below stands in so calls still ring.
   const ringBufs = new Map();
   function loadRing(file) {
     if (!ringBufs.has(file)) ringBufs.set(file, fetch("sounds/" + file + ".mp3").then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => new OfflineAudioContext(1, 1, 48000).decodeAudioData(b)).catch(() => null));
