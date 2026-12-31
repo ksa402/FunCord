@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.7.3
+
+- **A real ringtone for calls.** An incoming call and a call you are making now each play their own ring, looping until it is answered or ends, in place of the little built-in tune. The public download, which carries no sound files, keeps the little tune.
+
 ## 3.7.2
 
 - **The room sounds now play on Windows.** They were silent there: Windows would not let the program begin a sound on its own, only the live voice, so a join, a mute or a share — which start by themselves, not by a click — made no sound. Now they all play.
